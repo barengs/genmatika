@@ -119,6 +119,7 @@ pub async fn seed_demo_data(db: &DatabaseConnection) -> AppResult<()> {
         if cnt > 0 {
             seed_phase1_data(db).await?;
             seed_phase2_data(db).await?;
+            crate::services::seed_phase3::seed_phase3_data(db).await?;
             return Ok(());
         }
     }
@@ -442,6 +443,7 @@ pub async fn seed_demo_data(db: &DatabaseConnection) -> AppResult<()> {
 
     seed_phase1_data(db).await?;
     seed_phase2_data(db).await?;
+    crate::services::seed_phase3::seed_phase3_data(db).await?;
 
     Ok(())
 }

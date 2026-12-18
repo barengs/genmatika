@@ -1,9 +1,14 @@
+pub mod alumni_service;
 pub mod auth_service;
+pub mod career_service;
 pub mod certificate_service;
 pub mod dashboard_service;
+pub mod inspire_service;
+pub mod job_service;
 pub mod exam_service;
 pub mod learning_service;
 pub mod news_service;
 pub mod organization_service;
+pub mod seed_phase3;
 pub mod seed_service;
 pub mod user_service;

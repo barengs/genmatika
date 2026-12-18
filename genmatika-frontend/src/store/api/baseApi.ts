@@ -1,24 +1,43 @@
 import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
 import type {
+  Achievement,
+  AlumniPortfolio,
+  AlumniProfile,
+  AlumniVisibility,
   ApiResponse,
+  ApplyJobRequest,
   ArticleComment,
   ArticleDetail,
   ArticleListItem,
+  AssessmentStart,
+  AssessmentType,
   AuthPayload,
+  CareerReference,
+  CareerResult,
   CertificateItem,
+  Challenge,
   CheatEventRequest,
   CheatEventResult,
   ClassItem,
+  ConsentRecord,
+  ConsentRecordRequest,
+  ContentReport,
   CourseCategory,
   CourseDetail,
   CourseListItem,
   CourseModuleItem,
+  CreateCareerReferenceRequest,
+  CreateChallengeRequest,
   CreateClassRequest,
   CreateEventRequest,
   CreateExamRequest,
+  CreateJobRequest,
   CreateQuestionRequest,
+  CreateReflectionRequest,
+  CreateReportRequest,
   CreateSchoolRequest,
   CsvImportReport,
+  DailyQuote,
   DashboardSummary,
   DiscussionItem,
   EventItem,
@@ -29,22 +48,38 @@ import type {
   ExamSessionListItem,
   ExamSessionStart,
   GradeExamSessionRequest,
+  IndustryPartner,
   IssueCertificateRequest,
+  JobApplication,
+  JobPosting,
   LessonItem,
   LoginRequest,
+  Motivation,
   NewsCategory,
   PublicCertificateVerification,
   QuestionItem,
   QuizAttemptResult,
   RecentActivityItem,
   RegisterRequest,
+  Reflection,
+  ResolveReportRequest,
+  ReviewCareerResultRequest,
   SaveAnswerResult,
   SaveExamAnswerRequest,
   SchoolItem,
   SchoolStudentItem,
+  SubmitAssessmentRequest,
   SubmissionItem,
   TableQueryParams,
+  UpdateApplicationStatusRequest,
+  UpdateChallengeRequest,
+  UpdateJobRequest,
+  UpsertAlumniProfileRequest,
   UpsertArticleRequest,
+  UpsertPortfolioRequest,
+  UpsertQuoteRequest,
+  UpsertStoryRequest,
+  UserAchievements,
   UserListItem,
   UserProfile,
 } from "@/lib/types";
@@ -68,6 +103,21 @@ const buildQueryString = (params?: TableQueryParams): string => {
   if (params.category_code && params.category_code !== "all") search.set("category_code", params.category_code);
   if (params.competency_tag && params.competency_tag !== "all") search.set("competency_tag", params.competency_tag);
   if (params.exam_type && params.exam_type !== "all") search.set("exam_type", params.exam_type);
+  if (params.ref_type && params.ref_type !== "all") search.set("ref_type", params.ref_type);
+  if (params.review_status && params.review_status !== "all") search.set("review_status", params.review_status);
+  if (params.user_id && params.user_id !== "all") search.set("user_id", params.user_id);
+  if (params.skill) search.set("skill", params.skill);
+  if (params.city && params.city !== "all") search.set("city", params.city);
+  if (params.batch) search.set("batch", String(params.batch));
+  if (params.open_to_work !== undefined) search.set("open_to_work", String(params.open_to_work));
+  if (params.certificate) search.set("certificate", params.certificate);
+  if (params.job_type && params.job_type !== "all") search.set("job_type", params.job_type);
+  if (params.work_mode && params.work_mode !== "all") search.set("work_mode", params.work_mode);
+  if (params.location) search.set("location", params.location);
+  if (params.mine !== undefined) search.set("mine", String(params.mine));
+  if (params.job_posting_id) search.set("job_posting_id", params.job_posting_id);
+  if (params.theme && params.theme !== "all") search.set("theme", params.theme);
+  if (params.challenge_id) search.set("challenge_id", params.challenge_id);
   if (params.all) search.set("all", "true");
   const qs = search.toString();
   return qs ? `?${qs}` : "";
@@ -106,6 +156,16 @@ export const baseApi = createApi({
     "ExamSessions",
     "ExamResults",
     "Certificates",
+    "Career",
+    "CareerResults",
+    "Alumni",
+    "Talent",
+    "Jobs",
+    "Applications",
+    "Inspire",
+    "Achievements",
+    "Reports",
+    "Consents",
   ],
   endpoints: (builder) => ({
     // Auth
@@ -498,6 +558,225 @@ export const baseApi = createApi({
       query: (code) => `/public/certificates/verify/${encodeURIComponent(code)}`,
       providesTags: ["Certificates"],
     }),
+
+    // ================= GM-CAREER (Fase 3) =================
+    getAssessmentTypes: builder.query<ApiResponse<AssessmentType[]>, void>({
+      query: () => "/career/assessment-types",
+      providesTags: ["Career"],
+    }),
+    startAssessment: builder.mutation<ApiResponse<AssessmentStart>, string>({
+      query: (typeCode) => ({ url: `/career/assessments/${typeCode}/start`, method: "POST" }),
+      invalidatesTags: ["Career"],
+    }),
+    submitAssessment: builder.mutation<
+      ApiResponse<CareerResult>,
+      { sessionId: string; body: SubmitAssessmentRequest }
+    >({
+      query: ({ sessionId, body }) => ({
+        url: `/career/sessions/${sessionId}/submit`,
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["CareerResults", "Achievements"],
+    }),
+    getCareerResults: builder.query<ApiResponse<CareerResult[]>, TableQueryParams | void>({
+      query: (params) => `/career/results${buildQueryString(params || undefined)}`,
+      providesTags: ["CareerResults"],
+    }),
+    getCareerResult: builder.query<ApiResponse<CareerResult>, string>({
+      query: (id) => `/career/results/${id}`,
+      providesTags: ["CareerResults"],
+    }),
+    reviewCareerResult: builder.mutation<
+      ApiResponse<CareerResult>,
+      { id: string; body: ReviewCareerResultRequest }
+    >({
+      query: ({ id, body }) => ({ url: `/career/results/${id}/review`, method: "POST", body }),
+      invalidatesTags: ["CareerResults"],
+    }),
+    getCareerReferences: builder.query<ApiResponse<CareerReference[]>, TableQueryParams | void>({
+      query: (params) => `/career/references${buildQueryString(params || undefined)}`,
+      providesTags: ["Career"],
+    }),
+    upsertCareerReference: builder.mutation<ApiResponse<CareerReference>, CreateCareerReferenceRequest>({
+      query: (body) => ({ url: "/career/references", method: "POST", body }),
+      invalidatesTags: ["Career"],
+    }),
+
+    // Alumni profile, portfolios & PDP visibility
+    getMyAlumniProfile: builder.query<ApiResponse<AlumniProfile | null>, void>({
+      query: () => "/alumni/profile",
+      providesTags: ["Alumni"],
+    }),
+    upsertMyAlumniProfile: builder.mutation<ApiResponse<AlumniProfile>, UpsertAlumniProfileRequest>({
+      query: (body) => ({ url: "/alumni/profile", method: "PUT", body }),
+      invalidatesTags: ["Alumni", "Talent"],
+    }),
+    setAlumniVisibility: builder.mutation<ApiResponse<AlumniVisibility>, { is_public: boolean }>({
+      query: (body) => ({ url: "/alumni/visibility", method: "POST", body }),
+      invalidatesTags: ["Alumni", "Talent"],
+    }),
+    getMyPortfolios: builder.query<ApiResponse<AlumniPortfolio[]>, void>({
+      query: () => "/alumni/portfolios",
+      providesTags: ["Alumni"],
+    }),
+    createPortfolio: builder.mutation<ApiResponse<AlumniPortfolio>, UpsertPortfolioRequest>({
+      query: (body) => ({ url: "/alumni/portfolios", method: "POST", body }),
+      invalidatesTags: ["Alumni", "Talent"],
+    }),
+    updatePortfolio: builder.mutation<
+      ApiResponse<AlumniPortfolio>,
+      { id: string; body: UpsertPortfolioRequest }
+    >({
+      query: ({ id, body }) => ({ url: `/alumni/portfolios/${id}`, method: "PUT", body }),
+      invalidatesTags: ["Alumni", "Talent"],
+    }),
+    deletePortfolio: builder.mutation<ApiResponse<{ deleted: boolean }>, string>({
+      query: (id) => ({ url: `/alumni/portfolios/${id}`, method: "DELETE" }),
+      invalidatesTags: ["Alumni", "Talent"],
+    }),
+    getPublicAlumni: builder.query<ApiResponse<AlumniProfile[]>, TableQueryParams | void>({
+      query: (params) => `/public/alumni${buildQueryString(params || undefined)}`,
+      providesTags: ["Talent"],
+    }),
+    getPublicAlumniDetail: builder.query<ApiResponse<AlumniProfile>, string>({
+      query: (id) => `/public/alumni/${id}`,
+      providesTags: ["Talent"],
+    }),
+    searchTalent: builder.query<ApiResponse<AlumniProfile[]>, TableQueryParams | void>({
+      query: (params) => `/talent${buildQueryString(params || undefined)}`,
+      providesTags: ["Talent"],
+    }),
+    getTalentDetail: builder.query<ApiResponse<AlumniProfile>, string>({
+      query: (id) => `/talent/${id}`,
+      providesTags: ["Talent"],
+    }),
+    recordConsent: builder.mutation<ApiResponse<ConsentRecord>, ConsentRecordRequest>({
+      query: (body) => ({ url: "/users/me/consents", method: "POST", body }),
+      invalidatesTags: ["Consents", "Alumni", "Auth"],
+    }),
+
+    // Job Board
+    getIndustryPartners: builder.query<ApiResponse<IndustryPartner[]>, void>({
+      query: () => "/industry-partners",
+      providesTags: ["Jobs"],
+    }),
+    getJobs: builder.query<ApiResponse<JobPosting[]>, TableQueryParams | void>({
+      query: (params) => `/jobs${buildQueryString(params || undefined)}`,
+      providesTags: ["Jobs"],
+    }),
+    getJob: builder.query<ApiResponse<JobPosting>, string>({
+      query: (id) => `/jobs/${id}`,
+      providesTags: ["Jobs"],
+    }),
+    createJob: builder.mutation<ApiResponse<JobPosting>, CreateJobRequest>({
+      query: (body) => ({ url: "/jobs", method: "POST", body }),
+      invalidatesTags: ["Jobs"],
+    }),
+    updateJob: builder.mutation<ApiResponse<JobPosting>, { id: string; body: UpdateJobRequest }>({
+      query: ({ id, body }) => ({ url: `/jobs/${id}`, method: "PUT", body }),
+      invalidatesTags: ["Jobs"],
+    }),
+    applyToJob: builder.mutation<
+      ApiResponse<JobApplication>,
+      { id: string; body: ApplyJobRequest }
+    >({
+      query: ({ id, body }) => ({ url: `/jobs/${id}/apply`, method: "POST", body }),
+      invalidatesTags: ["Jobs", "Applications"],
+    }),
+    getJobApplications: builder.query<ApiResponse<JobApplication[]>, TableQueryParams | void>({
+      query: (params) => `/job-applications${buildQueryString(params || undefined)}`,
+      providesTags: ["Applications"],
+    }),
+    updateApplicationStatus: builder.mutation<
+      ApiResponse<JobApplication>,
+      { id: string; body: UpdateApplicationStatusRequest }
+    >({
+      query: ({ id, body }) => ({ url: `/job-applications/${id}/status`, method: "PUT", body }),
+      invalidatesTags: ["Applications"],
+    }),
+
+    // ================= GM-INSPIRE (Fase 3) =================
+    getDailyQuote: builder.query<ApiResponse<DailyQuote>, void>({
+      query: () => "/inspire/quotes/daily",
+      providesTags: ["Inspire"],
+    }),
+    getQuotes: builder.query<ApiResponse<Motivation[]>, TableQueryParams | void>({
+      query: (params) => `/inspire/quotes${buildQueryString(params || undefined)}`,
+      providesTags: ["Inspire"],
+    }),
+    createQuote: builder.mutation<ApiResponse<Motivation>, UpsertQuoteRequest>({
+      query: (body) => ({ url: "/inspire/quotes", method: "POST", body }),
+      invalidatesTags: ["Inspire"],
+    }),
+    updateQuote: builder.mutation<
+      ApiResponse<Motivation>,
+      { id: string; body: UpsertQuoteRequest }
+    >({
+      query: ({ id, body }) => ({ url: `/inspire/quotes/${id}`, method: "PUT", body }),
+      invalidatesTags: ["Inspire"],
+    }),
+    getStories: builder.query<ApiResponse<Motivation[]>, TableQueryParams | void>({
+      query: (params) => `/inspire/stories${buildQueryString(params || undefined)}`,
+      providesTags: ["Inspire"],
+    }),
+    getStory: builder.query<ApiResponse<Motivation>, string>({
+      query: (id) => `/inspire/stories/${id}`,
+      providesTags: ["Inspire"],
+    }),
+    createStory: builder.mutation<ApiResponse<Motivation>, UpsertStoryRequest>({
+      query: (body) => ({ url: "/inspire/stories", method: "POST", body }),
+      invalidatesTags: ["Inspire"],
+    }),
+    updateStory: builder.mutation<
+      ApiResponse<Motivation>,
+      { id: string; body: UpsertStoryRequest }
+    >({
+      query: ({ id, body }) => ({ url: `/inspire/stories/${id}`, method: "PUT", body }),
+      invalidatesTags: ["Inspire"],
+    }),
+    getChallenges: builder.query<ApiResponse<Challenge[]>, TableQueryParams | void>({
+      query: (params) => `/inspire/challenges${buildQueryString(params || undefined)}`,
+      providesTags: ["Inspire"],
+    }),
+    createChallenge: builder.mutation<ApiResponse<Challenge>, CreateChallengeRequest>({
+      query: (body) => ({ url: "/inspire/challenges", method: "POST", body }),
+      invalidatesTags: ["Inspire"],
+    }),
+    updateChallenge: builder.mutation<
+      ApiResponse<Challenge>,
+      { id: string; body: UpdateChallengeRequest }
+    >({
+      query: ({ id, body }) => ({ url: `/inspire/challenges/${id}`, method: "PUT", body }),
+      invalidatesTags: ["Inspire"],
+    }),
+    createReflection: builder.mutation<ApiResponse<Reflection>, CreateReflectionRequest>({
+      query: (body) => ({ url: "/inspire/reflections", method: "POST", body }),
+      invalidatesTags: ["Inspire", "Achievements"],
+    }),
+    getReflections: builder.query<ApiResponse<Reflection[]>, TableQueryParams | void>({
+      query: (params) => `/inspire/reflections${buildQueryString(params || undefined)}`,
+      providesTags: ["Inspire"],
+    }),
+    getMyAchievements: builder.query<ApiResponse<UserAchievements>, void>({
+      query: () => "/users/me/achievements",
+      providesTags: ["Achievements"],
+    }),
+    getReports: builder.query<ApiResponse<ContentReport[]>, TableQueryParams | void>({
+      query: (params) => `/inspire/reports${buildQueryString(params || undefined)}`,
+      providesTags: ["Reports"],
+    }),
+    createReport: builder.mutation<ApiResponse<ContentReport>, CreateReportRequest>({
+      query: (body) => ({ url: "/inspire/reports", method: "POST", body }),
+      invalidatesTags: ["Reports"],
+    }),
+    resolveReport: builder.mutation<
+      ApiResponse<ContentReport>,
+      { id: string; body: ResolveReportRequest }
+    >({
+      query: ({ id, body }) => ({ url: `/inspire/reports/${id}/resolve`, method: "PUT", body }),
+      invalidatesTags: ["Reports", "Inspire"],
+    }),
   }),
 });
 
@@ -562,4 +841,49 @@ export const {
   useIssueCertificateMutation,
   useRevokeCertificateMutation,
   useVerifyCertificatePublicQuery,
+  useGetAssessmentTypesQuery,
+  useStartAssessmentMutation,
+  useSubmitAssessmentMutation,
+  useGetCareerResultsQuery,
+  useGetCareerResultQuery,
+  useReviewCareerResultMutation,
+  useGetCareerReferencesQuery,
+  useUpsertCareerReferenceMutation,
+  useGetMyAlumniProfileQuery,
+  useUpsertMyAlumniProfileMutation,
+  useSetAlumniVisibilityMutation,
+  useGetMyPortfoliosQuery,
+  useCreatePortfolioMutation,
+  useUpdatePortfolioMutation,
+  useDeletePortfolioMutation,
+  useGetPublicAlumniQuery,
+  useGetPublicAlumniDetailQuery,
+  useSearchTalentQuery,
+  useGetTalentDetailQuery,
+  useRecordConsentMutation,
+  useGetIndustryPartnersQuery,
+  useGetJobsQuery,
+  useGetJobQuery,
+  useCreateJobMutation,
+  useUpdateJobMutation,
+  useApplyToJobMutation,
+  useGetJobApplicationsQuery,
+  useUpdateApplicationStatusMutation,
+  useGetDailyQuoteQuery,
+  useGetQuotesQuery,
+  useCreateQuoteMutation,
+  useUpdateQuoteMutation,
+  useGetStoriesQuery,
+  useGetStoryQuery,
+  useCreateStoryMutation,
+  useUpdateStoryMutation,
+  useGetChallengesQuery,
+  useCreateChallengeMutation,
+  useUpdateChallengeMutation,
+  useCreateReflectionMutation,
+  useGetReflectionsQuery,
+  useGetMyAchievementsQuery,
+  useGetReportsQuery,
+  useCreateReportMutation,
+  useResolveReportMutation,
 } = baseApi;

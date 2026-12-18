@@ -24,6 +24,11 @@ Platform Digital Pembelajaran, Ujian CBT, Pemetaan Karier, dan Pengembangan Tale
   - **Analitik Kompetensi & Remedial:** Distribusi nilai, penguasaan kompetensi per peserta, kualitas butir soal, rekomendasi remedial, dan penilaian esai manual oleh mentor/pengelola.
   - **E-Sertifikat Kompetensi:** Terbit otomatis saat lulus CBT (PDF + QR Code), halaman `/certificates` untuk peserta/pengelola (terbit manual & cabut), serta verifikasi publik `/verify` dan `/verify/{code}` tanpa autentikasi.
   - **Load Test k6:** `loadtest/k6_cbt.js` untuk simulasi ≥1.000 koneksi CBT concurrent (register, start, autosave 6 tipe soal, WebSocket timer tick, submit) dengan threshold performa.
+- **Fase 3 (Career Dual-Track & Inspire):** Selesai —
+  - **GM-CAREER Sub-Modul 1 (Privat):** Instrumen asesmen tervalidasi & versioned (RIASEC, literasi digital/AI, preferensi belajar, aspirasi pendidikan/karier), sesi & jawaban mentah (`assessment_responses`) terpisah dari hasil terinterpretasi (`career_results`), radar skor dimensi, penjelasan ramah siswa, rekomendasi bidang/jurusan/profesi + kursus GENMATIKA, peta jalan karier, dan tinjauan/konsultasi Career Advisor. Setiap hasil memuat disclaimer **"indikatif, bukan keputusan mutlak"**.
+  - **GM-CAREER Sub-Modul 2 (Opt-In):** Alumni Showcase (foto, tahun wisuda, keahlian, E-Sertifikat terverifikasi, Open to Work/Internship), portofolio (GitHub/demo/desain/produk AI/video YouTube), Talent Search recruiter (skill/sertifikat/domisili/ketersediaan), serta Job Board (magang/full-time/part-time/freelance; onsite/hybrid/remote) dengan lamaran memakai profil & portofolio.
+  - **Gerbang UU PDP Ketat:** Default `is_public_profile = false`; profil hanya tampil publik/recruiter jika `alumni` (atau usia ≥18) **dan** consent `alumni_public_showcase` diberikan **dan** `is_public_profile = true`. Pencabutan consent/visibilitas langsung menghapus profil dari direktori, Talent Search, dan lampiran lamaran. Siswa aktif & hasil asesmen privat tidak pernah diekspos.
+  - **GM-INSPIRE:** Quote harian dengan kartu siap bagikan, Kisah Sukses dengan embed YouTube, tantangan mingguan + jurnal refleksi privat, gamifikasi sehat (`user_points` ledger, lencana, streak, level — tanpa leaderboard agresif), serta pelaporan & antrean moderasi konten untuk Content Editor/Admin.
 
 ## Menjalankan Proyek Secara Lokal
 
@@ -38,8 +43,8 @@ cargo run -- start
 
 - Health check: `GET http://localhost:5150/api/v1/health`
 - OpenAPI Swagger UI: `http://localhost:5150/swagger-ui/`
-- Seed data demo (idempotent, termasuk Bank Soal + paket GM-EXAM + E-Sertifikat Fase 2) dijalankan otomatis saat startup.
-- Jalankan uji integrasi backend (termasuk Fase 2 CBT, WebSocket, anti-cheat, sertifikat & isolasi multi-sekolah):
+- Seed data demo (idempotent, termasuk Bank Soal + paket GM-EXAM + E-Sertifikat Fase 2 + instrumen asesmen, rujukan karier, alumni showcase, lowongan, dan konten GM-INSPIRE Fase 3) dijalankan otomatis saat startup.
+- Jalankan uji integrasi backend (Fase 1, Fase 2 CBT/WebSocket/anti-cheat/sertifikat, Fase 3 asesmen & PDP gate, serta isolasi multi-sekolah):
 
 ```bash
 cd genmatika-backend
@@ -64,13 +69,26 @@ bun run dev
 | `school_admin` | `admin.smk2@genmatika.id` | Terisolasi ke SMK Telkom Digital Jakarta |
 | `mentor` | `mentor@genmatika.id` | SMAN 1 Nusantara Bandung |
 | `student` | `siswa@genmatika.id` | SMAN 1 Nusantara Bandung |
-| `alumni` | `alumni@genmatika.id` | Alumni |
+| `career_advisor` | `advisor@genmatika.id` | Tinjauan hasil asesmen & rujukan karier (Fase 3) |
+| `recruiter` | `recruiter@genmatika.id` | Talent Search & Job Board (Fase 3) |
+| `content_editor` | `content_editor@genmatika.id` | Konten & moderasi GM-INSPIRE (Fase 3) |
+| `alumni` | `alumni@genmatika.id` | Alumni (E-Sertifikat `GM-2026-000104` / `VERIFY-GM-UX-104`, profil showcase opt-in) |
 
 Contoh alur Fase 2 di UI:
 - `/exam` — katalog CBT untuk peserta, riwayat sesi, serta tab pengelola (Paket Ujian, Bank Soal 6 tipe, Sesi & Penilaian Esai, analitik).
 - `/exam/{sessionId}` — halaman CBT terisolasi (layar penuh) dengan timer server via WebSocket, auto-save offline, anti-cheat, dan hasil ujian.
 - `/certificates` — daftar & unduhan e-sertifikat milik peserta, atau manajemen penerbitan/cabut untuk pengelola.
 - `/verify` dan `/verify/{code}` — halaman publik verifikasi keaslian sertifikat (valid/dicabut/tidak ditemukan) + QR & PDF.
+
+Contoh alur Fase 3 di UI:
+- `/career` — tab **Asesmen Karier (Privat)** untuk siswa/alumni (mulai instrumen, jawab skala 1–5, lihat radar skor, rekomendasi kursus, peta jalan, dan catatan advisor); tab **Tinjauan Advisor** untuk `career_advisor`; tab **Profil Alumni Saya** untuk mengisi profil/portofolio dan mengaktifkan/mencabut persetujuan `alumni_public_showcase`; tab **Alumni Showcase / Pencarian Talenta** (recruiter); tab **Job Board** untuk melihat lowongan, melamar, dan mengelola lamaran/lowongan.
+- `/inspire` — tab **Inspirasi Hari Ini** (kutipan harian + kartu bagikan, carousel kutipan, kisah sukses dengan embed YouTube, tombol laporkan); tab **Tantangan, Refleksi & Poin** (tantangan mingguan, jurnal refleksi privat, lencana/streak/poin); tab **Moderasi & Konten** untuk `content_editor`/admin (antrean laporan, buat kutipan/kisah/tantangan).
+
+Endpoint utama Fase 3 (prefix `/api/v1`):
+- Career: `GET /career/assessment-types`, `POST /career/assessments/{type}/start`, `POST /career/sessions/{id}/submit`, `GET /career/results`, `POST /career/results/{id}/review`, `GET|POST /career/references`
+- Alumni/Talent: `GET|PUT /alumni/profile`, `POST /alumni/visibility`, `GET|POST|PUT|DELETE /alumni/portfolios`, `GET /public/alumni`, `GET /talent`, `POST /users/me/consents`
+- Jobs: `GET|POST /jobs`, `GET|PUT /jobs/{id}`, `POST /jobs/{id}/apply`, `GET /job-applications`, `PUT /job-applications/{id}/status`, `GET /industry-partners`
+- Inspire: `GET /inspire/quotes/daily`, `GET|POST /inspire/quotes`, `GET|POST /inspire/stories`, `GET|POST /inspire/challenges`, `GET|POST /inspire/reflections`, `GET /users/me/achievements`, `GET|POST /inspire/reports`, `PUT /inspire/reports/{id}/resolve`
 
 ## Load Test CBT (k6)
 

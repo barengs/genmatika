@@ -183,6 +183,22 @@ export interface TableQueryParams {
   category_code?: string;
   competency_tag?: string;
   exam_type?: string;
+  // GM-CAREER / GM-INSPIRE filters
+  ref_type?: string;
+  review_status?: string;
+  user_id?: string;
+  skill?: string;
+  city?: string;
+  batch?: number;
+  open_to_work?: boolean;
+  certificate?: string;
+  job_type?: string;
+  work_mode?: string;
+  location?: string;
+  mine?: boolean;
+  job_posting_id?: string;
+  theme?: string;
+  challenge_id?: string;
   all?: boolean;
 }
 
@@ -858,4 +874,485 @@ export interface ExamAnalytics {
   cheat_summary: CheatEventTypeCount[];
   total_cheat_events: number;
   sessions_with_warnings: number;
+}
+
+// =========================================================
+// GM-CAREER — Career Assessment & Dual-Track Talent (Fase 3)
+// =========================================================
+
+export interface AssessmentDimension {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  order_index: number;
+}
+
+export interface AssessmentItemPublic {
+  id: string;
+  dimension_id: string;
+  dimension_code: string;
+  dimension_name: string;
+  question_text: string;
+  response_type: string;
+  order_index: number;
+}
+
+export interface AssessmentType {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  instrument_version: string;
+  status: string;
+  dimensions: AssessmentDimension[];
+  items_count: number;
+}
+
+export interface AssessmentStart {
+  session_id: string;
+  assessment_type: AssessmentType;
+  items: AssessmentItemPublic[];
+  started_at: string;
+}
+
+export type AssessmentValue = number | string | Record<string, unknown>;
+
+export interface AssessmentResponseInput {
+  item_id: string;
+  value: AssessmentValue;
+}
+
+export interface SubmitAssessmentRequest {
+  responses: AssessmentResponseInput[];
+}
+
+export interface DimensionScore {
+  dimension_code: string;
+  dimension_name: string;
+  description: string;
+  score: number;
+  max_score: number;
+  percentage: number;
+  level: string;
+}
+
+export interface CareerRecommendation {
+  id: string;
+  reference_id: string;
+  ref_type: string;
+  title: string;
+  description: string;
+  required_skills: string[];
+  dimension_codes: string[];
+  relevance_score: number;
+  explanation: string;
+  recommended_course_id?: string | null;
+  recommended_course_title?: string | null;
+}
+
+export interface CareerRoadmapStep {
+  phase: string;
+  title: string;
+  actions: string[];
+  course_ids: string[];
+}
+
+export interface CareerRoadmap {
+  disclaimer: string;
+  top_dimensions: string[];
+  steps: CareerRoadmapStep[];
+  education_pathways: string[];
+  generated_for_date: string;
+}
+
+export interface CareerResult {
+  id: string;
+  session_id: string;
+  user_id: string;
+  student_name: string;
+  assessment_type_code: string;
+  assessment_type_name: string;
+  instrument_version: string;
+  summary_text: string;
+  dimension_scores: DimensionScore[];
+  career_roadmap: CareerRoadmap;
+  recommendations: CareerRecommendation[];
+  reviewed_by?: string | null;
+  reviewer_name?: string | null;
+  advisor_notes?: string | null;
+  review_status: string;
+  generated_at: string;
+}
+
+export interface ReviewCareerResultRequest {
+  advisor_notes: string;
+  review_status?: string;
+}
+
+export interface CareerReference {
+  id: string;
+  ref_type: string;
+  title: string;
+  description: string;
+  required_skills: string[];
+  dimension_codes: string[];
+  source_citation: string;
+  updated_at: string;
+}
+
+export interface CreateCareerReferenceRequest {
+  ref_type: string;
+  title: string;
+  description: string;
+  required_skills: string[];
+  dimension_codes: string[];
+  source_citation: string;
+}
+
+export interface AlumniPortfolio {
+  id: string;
+  alumni_profile_id: string;
+  title: string;
+  summary: string;
+  category: string;
+  tech_stack: string[];
+  project_url?: string | null;
+  repo_url?: string | null;
+  youtube_demo_url?: string | null;
+  thumbnail_url?: string | null;
+  is_featured: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AlumniCertificate {
+  id: string;
+  certificate_number: string;
+  verification_code: string;
+  title: string;
+  certificate_type: string;
+  issued_at: string;
+  verification_path: string;
+}
+
+export interface AlumniProfile {
+  id: string;
+  user_id: string;
+  full_name: string;
+  avatar_url?: string | null;
+  graduation_batch?: number | null;
+  headline: string;
+  current_role: string;
+  company_or_campus: string;
+  city: string;
+  bio: string;
+  skills: string[];
+  linkedin_url?: string | null;
+  github_url?: string | null;
+  website_url?: string | null;
+  is_open_to_work: boolean;
+  is_public_profile: boolean;
+  verified_alumni_at?: string | null;
+  eligible_for_public: boolean;
+  public_consent_granted: boolean;
+  portfolios: AlumniPortfolio[];
+  verified_certificates: AlumniCertificate[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface UpsertAlumniProfileRequest {
+  graduation_batch?: number | null;
+  headline?: string;
+  current_role?: string;
+  company_or_campus?: string;
+  city?: string;
+  bio?: string;
+  skills?: string[];
+  linkedin_url?: string;
+  github_url?: string;
+  website_url?: string;
+  is_open_to_work?: boolean;
+  is_public_profile?: boolean;
+  avatar_url?: string;
+}
+
+export interface AlumniVisibility {
+  is_public_profile: boolean;
+  eligible_for_public: boolean;
+  public_consent_granted: boolean;
+  message: string;
+}
+
+export interface UpsertPortfolioRequest {
+  title: string;
+  summary?: string;
+  category?: string;
+  tech_stack?: string[];
+  project_url?: string;
+  repo_url?: string;
+  youtube_demo_url?: string;
+  thumbnail_url?: string;
+  is_featured?: boolean;
+}
+
+export interface ConsentRecordRequest {
+  consent_type: string;
+  policy_version?: string;
+  is_granted: boolean;
+}
+
+export interface ConsentRecord {
+  id: string;
+  consent_type: string;
+  policy_version: string;
+  is_granted: boolean;
+  granted_at: string;
+}
+
+export interface IndustryPartner {
+  id: string;
+  company_name: string;
+  industry_sector: string;
+  website_url?: string | null;
+  logo_url?: string | null;
+  city: string;
+  is_verified: boolean;
+  created_at: string;
+}
+
+export interface JobPosting {
+  id: string;
+  partner_id: string;
+  company_name: string;
+  industry_sector: string;
+  company_city: string;
+  company_website?: string | null;
+  posted_by: string;
+  posted_by_name: string;
+  title: string;
+  job_type: string;
+  work_mode: string;
+  location: string;
+  description: string;
+  required_skills: string[];
+  deadline_at?: string | null;
+  status: string;
+  applications_count: number;
+  has_applied: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateJobRequest {
+  partner_id?: string;
+  company_name?: string;
+  industry_sector?: string;
+  company_city?: string;
+  website_url?: string;
+  title: string;
+  job_type: string;
+  work_mode: string;
+  location: string;
+  description?: string;
+  required_skills?: string[];
+  deadline_at?: string;
+  status?: string;
+}
+
+export interface UpdateJobRequest {
+  title?: string;
+  job_type?: string;
+  work_mode?: string;
+  location?: string;
+  description?: string;
+  required_skills?: string[];
+  deadline_at?: string;
+  status?: string;
+}
+
+export interface JobApplication {
+  id: string;
+  job_posting_id: string;
+  job_title: string;
+  company_name: string;
+  applicant_id: string;
+  applicant_name: string;
+  cover_note: string;
+  resume_file_id?: string | null;
+  status: string;
+  applied_at: string;
+  updated_at: string;
+  applicant_headline?: string | null;
+  applicant_city?: string | null;
+  applicant_skills: string[];
+  applicant_public_profile_id?: string | null;
+}
+
+export interface ApplyJobRequest {
+  cover_note?: string;
+  resume_file_id?: string;
+}
+
+export interface UpdateApplicationStatusRequest {
+  status: string;
+  note?: string;
+}
+
+// =========================================================
+// GM-INSPIRE — Inspiration & Gamification Hub (Fase 3)
+// =========================================================
+
+export interface Motivation {
+  id: string;
+  item_type: string;
+  theme_category: string;
+  title?: string | null;
+  content: string;
+  author_name: string;
+  thumbnail_url?: string | null;
+  video_embed_url?: string | null;
+  youtube_video_id?: string | null;
+  is_featured: boolean;
+  published_at?: string | null;
+  status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DailyQuote {
+  date: string;
+  quote: Motivation;
+  share_text: string;
+  share_url: string;
+}
+
+export interface UpsertQuoteRequest {
+  content: string;
+  author_name?: string;
+  theme_category?: string;
+  thumbnail_url?: string;
+  is_featured?: boolean;
+  status?: string;
+}
+
+export interface UpsertStoryRequest {
+  title: string;
+  content: string;
+  author_name?: string;
+  theme_category?: string;
+  thumbnail_url?: string;
+  video_embed_url?: string;
+  is_featured?: boolean;
+  status?: string;
+}
+
+export interface Challenge {
+  id: string;
+  title: string;
+  description: string;
+  start_date: string;
+  end_date: string;
+  points_reward: number;
+  status: string;
+  has_submitted: boolean;
+  my_reflection_id?: string | null;
+  created_at: string;
+}
+
+export interface CreateChallengeRequest {
+  title: string;
+  description: string;
+  start_date?: string;
+  end_date?: string;
+  points_reward?: number;
+  status?: string;
+}
+
+export interface UpdateChallengeRequest {
+  title?: string;
+  description?: string;
+  start_date?: string;
+  end_date?: string;
+  points_reward?: number;
+  status?: string;
+}
+
+export interface CreateReflectionRequest {
+  challenge_id?: string;
+  content: string;
+  mood_tag?: string;
+}
+
+export interface Reflection {
+  id: string;
+  user_id: string;
+  challenge_id?: string | null;
+  challenge_title?: string | null;
+  content: string;
+  mood_tag: string;
+  points_awarded: number;
+  created_at: string;
+}
+
+export interface Achievement {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  icon_url: string;
+  points: number;
+  earned: boolean;
+  earned_at?: string | null;
+}
+
+export interface PointsLedger {
+  id: string;
+  points: number;
+  source_type: string;
+  source_id?: string | null;
+  created_at: string;
+}
+
+export interface UserAchievements {
+  user_id: string;
+  total_points: number;
+  level: number;
+  level_title: string;
+  next_level_points: number;
+  current_streak_days: number;
+  longest_streak_days: number;
+  reflection_count: number;
+  challenge_completion_count: number;
+  achievements: Achievement[];
+  recent_points: PointsLedger[];
+}
+
+export interface ContentReport {
+  id: string;
+  reporter_id: string;
+  reporter_name: string;
+  target_type: string;
+  target_id: string;
+  reason: string;
+  status: string;
+  resolution_note: string;
+  resolved_by?: string | null;
+  resolver_name?: string | null;
+  resolved_at?: string | null;
+  created_at: string;
+  target_preview?: string | null;
+}
+
+export interface CreateReportRequest {
+  target_type: string;
+  target_id: string;
+  reason: string;
+}
+
+export interface ResolveReportRequest {
+  status: string;
+  resolution_note?: string;
+  take_down?: boolean;
 }

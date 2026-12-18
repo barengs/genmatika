@@ -1,0 +1,410 @@
+"use client";
+
+import { useState } from "react";
+import {
+  CheckCircle2,
+  Flag,
+  Loader2,
+  MessageSquareQuote,
+  Plus,
+  Save,
+  ShieldCheck,
+  Swords,
+} from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import {
+  useCreateChallengeMutation,
+  useCreateQuoteMutation,
+  useCreateStoryMutation,
+  useGetChallengesQuery,
+  useGetQuotesQuery,
+  useGetReportsQuery,
+  useGetStoriesQuery,
+  useResolveReportMutation,
+  useUpdateChallengeMutation,
+} from "@/store/api/baseApi";
+import { formatShortDate } from "@/lib/utils";
+
+type Section = "quotes" | "stories" | "challenges" | "reports";
+
+export function InspireEditor() {
+  const [section, setSection] = useState<Section>("reports");
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const [quote, setQuote] = useState({ content: "", author_name: "", theme_category: "motivasi", is_featured: false, status: "published" });
+  const [story, setStory] = useState({ title: "", content: "", author_name: "", theme_category: "kisah_sukses", video_embed_url: "", status: "published" });
+  const [challenge, setChallenge] = useState({
+    title: "",
+    description: "",
+    start_date: "",
+    end_date: "",
+    points_reward: 25,
+    status: "active",
+  });
+  const [resolveNotes, setResolveNotes] = useState<Record<string, string>>({});
+  const [takeDown, setTakeDown] = useState<Record<string, boolean>>({});
+
+  const { data: quotesRes } = useGetQuotesQuery({ page: 1, per_page: 20, status: "published" });
+  const { data: storiesRes } = useGetStoriesQuery({ page: 1, per_page: 20, status: "published" });
+  const { data: challengesRes } = useGetChallengesQuery({ page: 1, per_page: 20 });
+  const { data: reportsRes } = useGetReportsQuery({ page: 1, per_page: 30 });
+  const [createQuote, { isLoading: savingQuote }] = useCreateQuoteMutation();
+  const [createStory, { isLoading: savingStory }] = useCreateStoryMutation();
+  const [createChallenge, { isLoading: savingChallenge }] = useCreateChallengeMutation();
+  const [updateChallenge] = useUpdateChallengeMutation();
+  const [resolveReport, { isLoading: resolving }] = useResolveReportMutation();
+
+  const flash = (message: string | null, err: boolean) => {
+    setNotice(err ? null : message);
+    setError(err ? message : null);
+  };
+
+  const handleQuote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await createQuote({
+        content: quote.content,
+        author_name: quote.author_name || undefined,
+        theme_category: quote.theme_category || undefined,
+        is_featured: quote.is_featured,
+        status: quote.status,
+      }).unwrap();
+      setQuote({ content: "", author_name: "", theme_category: "motivasi", is_featured: false, status: "published" });
+      flash("Kutipan berhasil dibuat.", false);
+    } catch (err) {
+      const apiErr = err as { data?: { message?: string } };
+      flash(apiErr?.data?.message || "Gagal membuat kutipan.", true);
+    }
+  };
+
+  const handleStory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await createStory({
+        title: story.title,
+        content: story.content,
+        author_name: story.author_name || undefined,
+        theme_category: story.theme_category || undefined,
+        video_embed_url: story.video_embed_url || undefined,
+        status: story.status,
+      }).unwrap();
+      setStory({ title: "", content: "", author_name: "", theme_category: "kisah_sukses", video_embed_url: "", status: "published" });
+      flash("Kisah sukses berhasil dibuat.", false);
+    } catch (err) {
+      const apiErr = err as { data?: { message?: string } };
+      flash(apiErr?.data?.message || "Gagal membuat kisah. Periksa tautan YouTube.", true);
+    }
+  };
+
+  const handleChallenge = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await createChallenge({
+        title: challenge.title,
+        description: challenge.description,
+        start_date: challenge.start_date ? new Date(challenge.start_date).toISOString() : undefined,
+        end_date: challenge.end_date ? new Date(challenge.end_date).toISOString() : undefined,
+        points_reward: Number(challenge.points_reward),
+        status: challenge.status,
+      }).unwrap();
+      setChallenge({ title: "", description: "", start_date: "", end_date: "", points_reward: 25, status: "active" });
+      flash("Tantangan berhasil dibuat.", false);
+    } catch (err) {
+      const apiErr = err as { data?: { message?: string } };
+      flash(apiErr?.data?.message || "Gagal membuat tantangan.", true);
+    }
+  };
+
+  const handleResolve = async (id: string, status: string) => {
+    try {
+      await resolveReport({
+        id,
+        body: {
+          status,
+          resolution_note: resolveNotes[id] || undefined,
+          take_down: takeDown[id] || false,
+        },
+      }).unwrap();
+      flash(`Laporan ditandai ${status}.`, false);
+    } catch (err) {
+      const apiErr = err as { data?: { message?: string } };
+      flash(apiErr?.data?.message || "Gagal memperbarui laporan.", true);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      {(notice || error) && (
+        <div className={`rounded-lg px-4 py-3 text-sm ${error ? "bg-red-50 text-[#DC2626] dark:bg-red-950/40" : "bg-[#159B79]/10 text-[#118265]"}`}>
+          {error || notice}
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-2 border-b border-[var(--border-subtle)] pb-3">
+        {[
+          { key: "reports" as const, label: `Antrean Laporan (${(reportsRes?.data ?? []).filter((r) => r.status === "open").length})`, icon: Flag },
+          { key: "quotes" as const, label: "Kutipan", icon: MessageSquareQuote },
+          { key: "stories" as const, label: "Kisah Sukses", icon: Plus },
+          { key: "challenges" as const, label: "Tantangan", icon: Swords },
+        ].map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            onClick={() => setSection(item.key)}
+            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold cursor-pointer ${
+              section === item.key ? "bg-[#0B2857] text-white" : "bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-slate-100"
+            }`}
+          >
+            <item.icon className="h-4 w-4" /> {item.label}
+          </button>
+        ))}
+      </div>
+
+      {section === "reports" && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-[#DC2626]" /> Moderasi Konten
+            </CardTitle>
+            <Badge variant="warning">{(reportsRes?.data ?? []).filter((r) => r.status === "open").length} menunggu</Badge>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {(reportsRes?.data ?? []).length === 0 && <p className="text-sm text-[var(--text-muted)]">Antrean laporan kosong.</p>}
+            {reportsRes?.data?.map((report) => (
+              <div key={report.id} className="rounded-xl border border-[var(--border-subtle)] p-4">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-semibold">{report.reporter_name}</span>
+                      <Badge variant="outline">{report.target_type}</Badge>
+                      <Badge variant={report.status === "open" ? "warning" : "success"}>{report.status}</Badge>
+                    </div>
+                    <p className="mt-1.5 text-xs text-[var(--text-secondary)]">{report.reason}</p>
+                    <p className="mt-1 text-[11px] text-[var(--text-muted)]">Preview: {report.target_preview || "-"}</p>
+                  </div>
+                  <span className="text-[11px] text-[var(--text-muted)]">{formatShortDate(report.created_at)}</span>
+                </div>
+                {report.resolution_note && (
+                  <p className="mt-2 rounded bg-[#159B79]/8 p-2 text-xs text-[var(--text-secondary)]">
+                    <span className="font-semibold text-[#159B79]">{report.resolver_name || "Moderator"}:</span> {report.resolution_note}
+                  </p>
+                )}
+                {report.status === "open" && (
+                  <div className="mt-3 space-y-2 border-t border-[var(--border-subtle)] pt-3">
+                    <Input
+                      value={resolveNotes[report.id] ?? ""}
+                      onChange={(e) => setResolveNotes((prev) => ({ ...prev, [report.id]: e.target.value }))}
+                      placeholder="Catatan penanganan moderator..."
+                    />
+                    <label className="flex items-center gap-2 text-xs">
+                      <input
+                        type="checkbox"
+                        checked={takeDown[report.id] ?? false}
+                        onChange={(e) => setTakeDown((prev) => ({ ...prev, [report.id]: e.target.checked }))}
+                        className="h-4 w-4 accent-[#DC2626]"
+                      />
+                      Turunkan konten (take down)
+                    </label>
+                    <div className="flex justify-end gap-2">
+                      <Button variant="outline" size="sm" onClick={() => handleResolve(report.id, "dismissed")} disabled={resolving}>
+                        Tolak Laporan
+                      </Button>
+                      <Button variant="destructive" size="sm" onClick={() => handleResolve(report.id, "resolved")} disabled={resolving}>
+                        {resolving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+                        Selesaikan
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      {section === "quotes" && (
+        <div className="grid gap-5 lg:grid-cols-12">
+          <Card className="lg:col-span-5">
+            <CardHeader><CardTitle>Buat Kutipan Baru</CardTitle></CardHeader>
+            <CardContent>
+              <form onSubmit={handleQuote} className="space-y-3">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold">Isi Kutipan</label>
+                  <textarea rows={4} value={quote.content} onChange={(e) => setQuote({ ...quote, content: e.target.value })} className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm" required />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold">Penulis</label>
+                    <Input value={quote.author_name} onChange={(e) => setQuote({ ...quote, author_name: e.target.value })} />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold">Status</label>
+                    <select value={quote.status} onChange={(e) => setQuote({ ...quote, status: e.target.value })} className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm">
+                      <option value="published">Published</option>
+                      <option value="draft">Draft</option>
+                    </select>
+                  </div>
+                </div>
+                <Input value={quote.theme_category} onChange={(e) => setQuote({ ...quote, theme_category: e.target.value })} placeholder="Tema" />
+                <label className="flex items-center gap-2 text-xs">
+                  <input type="checkbox" checked={quote.is_featured} onChange={(e) => setQuote({ ...quote, is_featured: e.target.checked })} className="h-4 w-4 accent-[#1688D4]" />
+                  Jadikan kutipan unggulan
+                </label>
+                <Button type="submit" variant="electric" size="sm" disabled={savingQuote}>
+                  {savingQuote ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Simpan Kutipan
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+          <Card className="lg:col-span-7">
+            <CardHeader><CardTitle>Kutipan Terpublikasi</CardTitle></CardHeader>
+            <CardContent className="space-y-2">
+              {(quotesRes?.data ?? []).map((q) => (
+                <div key={q.id} className="rounded-lg border border-[var(--border-subtle)] p-3">
+                  <p className="text-sm text-[var(--text-primary)]">“{q.content}”</p>
+                  <div className="mt-1.5 flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
+                    <Badge variant="outline">{q.theme_category}</Badge>
+                    {q.is_featured && <Badge variant="orange">Unggulan</Badge>}
+                    <span className="ml-auto">{q.author_name}</span>
+                  </div>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {section === "stories" && (
+        <div className="grid gap-5 lg:grid-cols-12">
+          <Card className="lg:col-span-5">
+            <CardHeader><CardTitle>Buat Kisah Sukses</CardTitle></CardHeader>
+            <CardContent>
+              <form onSubmit={handleStory} className="space-y-3">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold">Judul</label>
+                  <Input value={story.title} onChange={(e) => setStory({ ...story, title: e.target.value })} required />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold">Cerita</label>
+                  <textarea rows={5} value={story.content} onChange={(e) => setStory({ ...story, content: e.target.value })} className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm" required />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <Input value={story.author_name} onChange={(e) => setStory({ ...story, author_name: e.target.value })} placeholder="Penulis" />
+                  <Input value={story.theme_category} onChange={(e) => setStory({ ...story, theme_category: e.target.value })} placeholder="Tema" />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold">Tautan YouTube</label>
+                  <Input value={story.video_embed_url} onChange={(e) => setStory({ ...story, video_embed_url: e.target.value })} placeholder="https://youtu.be/..." />
+                </div>
+                <select value={story.status} onChange={(e) => setStory({ ...story, status: e.target.value })} className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm">
+                  <option value="published">Published</option>
+                  <option value="draft">Draft</option>
+                </select>
+                <Button type="submit" variant="electric" size="sm" disabled={savingStory}>
+                  {savingStory ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Simpan Kisah
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+          <Card className="lg:col-span-7">
+            <CardHeader><CardTitle>Kisah Terpublikasi</CardTitle></CardHeader>
+            <CardContent className="space-y-2">
+              {(storiesRes?.data ?? []).map((s) => (
+                <div key={s.id} className="rounded-lg border border-[var(--border-subtle)] p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold">{s.title}</span>
+                    {s.youtube_video_id && <Badge variant="danger">YouTube: {s.youtube_video_id}</Badge>}
+                  </div>
+                  <p className="mt-1 line-clamp-2 text-xs text-[var(--text-secondary)]">{s.content}</p>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {section === "challenges" && (
+        <div className="grid gap-5 lg:grid-cols-12">
+          <Card className="lg:col-span-5">
+            <CardHeader><CardTitle>Buat Tantangan Mingguan</CardTitle></CardHeader>
+            <CardContent>
+              <form onSubmit={handleChallenge} className="space-y-3">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold">Judul</label>
+                  <Input value={challenge.title} onChange={(e) => setChallenge({ ...challenge, title: e.target.value })} required />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold">Deskripsi</label>
+                  <textarea rows={3} value={challenge.description} onChange={(e) => setChallenge({ ...challenge, description: e.target.value })} className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm" required />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold">Mulai</label>
+                    <Input type="datetime-local" value={challenge.start_date} onChange={(e) => setChallenge({ ...challenge, start_date: e.target.value })} />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold">Selesai</label>
+                    <Input type="datetime-local" value={challenge.end_date} onChange={(e) => setChallenge({ ...challenge, end_date: e.target.value })} />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold">Poin</label>
+                    <Input type="number" min={1} value={challenge.points_reward} onChange={(e) => setChallenge({ ...challenge, points_reward: Number(e.target.value) })} />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold">Status</label>
+                    <select value={challenge.status} onChange={(e) => setChallenge({ ...challenge, status: e.target.value })} className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm">
+                      <option value="active">Active</option>
+                      <option value="draft">Draft</option>
+                    </select>
+                  </div>
+                </div>
+                <Button type="submit" variant="electric" size="sm" disabled={savingChallenge}>
+                  {savingChallenge ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Simpan Tantangan
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+          <Card className="lg:col-span-7">
+            <CardHeader><CardTitle>Daftar Tantangan</CardTitle></CardHeader>
+            <CardContent className="space-y-2">
+              {(challengesRes?.data ?? []).map((c) => (
+                <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] p-3">
+                  <div>
+                    <span className="text-sm font-semibold">{c.title}</span>
+                    <p className="mt-0.5 text-xs text-[var(--text-muted)]">{c.description}</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Badge variant="orange">+{c.points_reward}</Badge>
+                    <select
+                      value={c.status}
+                      onChange={async (e) => {
+                        try {
+                          await updateChallenge({ id: c.id, body: { status: e.target.value } }).unwrap();
+                          flash(`Status tantangan diperbarui.`, false);
+                        } catch (err) {
+                          flash("Gagal memperbarui status tantangan.", true);
+                        }
+                      }}
+                      className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 text-xs"
+                    >
+                      <option value="active">Active</option>
+                      <option value="completed">Completed</option>
+                      <option value="draft">Draft</option>
+                      <option value="archived">Archived</option>
+                    </select>
+                  </div>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        </div>
+      )}
+    </div>
+  );
+}

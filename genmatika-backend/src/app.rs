@@ -45,6 +45,8 @@ impl Hooks for App {
             .add_route(controllers::learning::routes())
             .add_route(controllers::exam::routes())
             .add_route(controllers::certificates::routes())
+            .add_route(controllers::career::routes())
+            .add_route(controllers::inspire::routes())
             .add_route(controllers::exam_ws::routes())
     }
 
