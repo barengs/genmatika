@@ -107,6 +107,7 @@ import type {
   UserRolesResult,
 } from "@/lib/types";
 import type { RootState } from "@/store";
+import { clearCredentials, setCredentials } from "@/store/slices/authSlice";
 
 const buildQueryString = (params?: TableQueryParams): string => {
   if (!params) return "";
@@ -196,15 +197,87 @@ export const baseApi = createApi({
     // Auth
     login: builder.mutation<ApiResponse<AuthPayload>, LoginRequest>({
       query: (body) => ({ url: "/auth/login", method: "POST", body }),
-      invalidatesTags: ["Auth", "Rbac", "Dashboard", "Schools", "Users", "Courses"],
+      async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
+        try {
+          const { data: res } = await queryFulfilled;
+          if (res.data?.access_token) {
+            if (typeof window !== "undefined") {
+              localStorage.setItem("genmatika_access_token", res.data.access_token);
+            }
+            dispatch(
+              setCredentials({
+                user: res.data.user,
+                accessToken: res.data.access_token,
+              }),
+            );
+            dispatch(
+              baseApi.util.upsertQueryData("getMe", undefined, {
+                success: true,
+                message: res.message,
+                data: res.data.user,
+              }),
+            );
+            dispatch(
+              baseApi.util.invalidateTags([
+                "Rbac",
+                "Dashboard",
+                "Schools",
+                "Users",
+                "Courses",
+              ]),
+            );
+          }
+        } catch {
+          // Ditangani oleh pemanggil
+        }
+      },
     }),
     register: builder.mutation<ApiResponse<AuthPayload>, RegisterRequest>({
       query: (body) => ({ url: "/auth/register", method: "POST", body }),
-      invalidatesTags: ["Auth", "Rbac", "Dashboard", "Users"],
+      async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
+        try {
+          const { data: res } = await queryFulfilled;
+          if (res.data?.access_token) {
+            if (typeof window !== "undefined") {
+              localStorage.setItem("genmatika_access_token", res.data.access_token);
+            }
+            dispatch(
+              setCredentials({
+                user: res.data.user,
+                accessToken: res.data.access_token,
+              }),
+            );
+            dispatch(
+              baseApi.util.upsertQueryData("getMe", undefined, {
+                success: true,
+                message: res.message,
+                data: res.data.user,
+              }),
+            );
+            dispatch(
+              baseApi.util.invalidateTags(["Rbac", "Dashboard", "Users"]),
+            );
+          }
+        } catch {
+          // Ditangani oleh pemanggil
+        }
+      },
     }),
     logout: builder.mutation<ApiResponse<{ logged_out: boolean }>, void>({
       query: () => ({ url: "/auth/logout", method: "POST" }),
-      invalidatesTags: ["Auth", "Rbac", "Dashboard", "Schools", "Users", "Courses"],
+      async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
+        try {
+          await queryFulfilled;
+        } catch {
+          // Tetap bersihkan sesi lokal
+        } finally {
+          if (typeof window !== "undefined") {
+            localStorage.removeItem("genmatika_access_token");
+          }
+          dispatch(clearCredentials());
+          dispatch(baseApi.util.resetApiState());
+        }
+      },
     }),
     getMe: builder.query<ApiResponse<UserProfile>, void>({
       query: () => "/auth/me",

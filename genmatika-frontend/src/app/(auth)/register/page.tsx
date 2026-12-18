@@ -59,7 +59,7 @@ export default function RegisterPage() {
           }),
         );
         notify.success("Pendaftaran berhasil. Selamat datang di GENMATIKA!");
-        router.push("/dashboard");
+        router.replace("/dashboard");
       }
     } catch (err: unknown) {
       const msg = getApiErrorMessage(err, "Pendaftaran gagal. Silakan periksa kembali data Anda.");

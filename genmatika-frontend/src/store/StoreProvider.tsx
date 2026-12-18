@@ -12,7 +12,10 @@ import { setTheme } from "@/store/slices/uiSlice";
 function StoreBootstrap({ children }: { children: React.ReactNode }) {
   const dispatch = useAppDispatch();
   const theme = useAppSelector((s) => s.ui.theme);
-  const { data, isSuccess, isError } = useGetMeQuery();
+  const isAuthenticated = useAppSelector((s) => s.auth.isAuthenticated);
+  const { data, isSuccess, isError, isFetching } = useGetMeQuery(undefined, {
+    skip: isAuthenticated,
+  });
 
   useEffect(() => {
     const savedTheme = localStorage.getItem("genmatika_theme");
@@ -27,13 +30,15 @@ function StoreBootstrap({ children }: { children: React.ReactNode }) {
   }, [theme]);
 
   useEffect(() => {
+    if (isAuthenticated || isFetching) return;
     if (isSuccess && data?.data) {
       const token = localStorage.getItem("genmatika_access_token");
       dispatch(setCredentials({ user: data.data, accessToken: token }));
     } else if (isError) {
+      localStorage.removeItem("genmatika_access_token");
       dispatch(clearCredentials());
     }
-  }, [isSuccess, isError, data, dispatch]);
+  }, [isAuthenticated, isFetching, isSuccess, isError, data, dispatch]);
 
   return (
     <>

@@ -62,7 +62,7 @@ export default function LoginPage() {
           }),
         );
         notify.success(`Selamat datang kembali, ${res.data.user.full_name}.`);
-        router.push("/dashboard");
+        router.replace("/dashboard");
       }
     } catch (err: unknown) {
       const msg = getApiErrorMessage(err, "Gagal masuk. Periksa kembali email dan kata sandi Anda.");
