@@ -29,6 +29,12 @@ Platform Digital Pembelajaran, Ujian CBT, Pemetaan Karier, dan Pengembangan Tale
   - **GM-CAREER Sub-Modul 2 (Opt-In):** Alumni Showcase (foto, tahun wisuda, keahlian, E-Sertifikat terverifikasi, Open to Work/Internship), portofolio (GitHub/demo/desain/produk AI/video YouTube), Talent Search recruiter (skill/sertifikat/domisili/ketersediaan), serta Job Board (magang/full-time/part-time/freelance; onsite/hybrid/remote) dengan lamaran memakai profil & portofolio.
   - **Gerbang UU PDP Ketat:** Default `is_public_profile = false`; profil hanya tampil publik/recruiter jika `alumni` (atau usia ≥18) **dan** consent `alumni_public_showcase` diberikan **dan** `is_public_profile = true`. Pencabutan consent/visibilitas langsung menghapus profil dari direktori, Talent Search, dan lampiran lamaran. Siswa aktif & hasil asesmen privat tidak pernah diekspos.
   - **GM-INSPIRE:** Quote harian dengan kartu siap bagikan, Kisah Sukses dengan embed YouTube, tantangan mingguan + jurnal refleksi privat, gamifikasi sehat (`user_points` ledger, lencana, streak, level — tanpa leaderboard agresif), serta pelaporan & antrean moderasi konten untuk Content Editor/Admin.
+- **Fase 4 (AI Engine & Optimasi Skala):** Selesai —
+  - **AI Service Gateway:** seluruh pemanggilan LLM eksklusif lewat backend. **PII Filter** menyamarkan nama, email, telepon, NISN, dan nama sekolah sebelum teks dikirim; **Prompt-Injection Guard** memisahkan system prompt dari input pengguna; **Quota Redis** (dengan fallback memori) membatasi 20 interaksi/user/hari + hard budget bulanan; seluruh aktivitas tercatat di `ai_usage_logs` (prompt yang sudah disamarkan, token, biaya, latensi, status).
+  - **GEN-Bot (RAG + SSE):** `pgvector` (`VECTOR(768)`) dipakai bila extension tersedia, dengan fallback cosine similarity di Rust agar tetap berjalan pada PostgreSQL tanpa `vector`. Materi kursus diindeks sebagai chunk (`knowledge_embeddings`) dan dijawab via streaming **Server-Sent Events** (`POST /api/v1/ai/chat/stream`, event `token`/`sources`/`done`). Akses materi dibatasi oleh enrollment/`SchoolScope`.
+  - **AI Career Helper & Content Assistant:** memakai gateway yang sama dengan penanda eksplisit **"Saran AI — bukan keputusan final"**.
+  - **AI Essay Rubric Assistant:** draf penilaian esai/proyek dihasilkan **asinkron via Loco Worker** (`ai_essay_grader_worker`) berdasarkan `rubric_criteria`; mentor/admin wajib meninjau dan dapat menetapkan nilai final (tersimpan ke `submissions`/`exam_answers`).
+  - **Observability:** `GET /api/v1/health/ready` dan `GET /api/v1/metrics` (admin) untuk agregat request, error, kuota terlampaui, token, biaya, latensi, dan provider AI — siap dikonsumsi Prometheus/Grafana. `SENTRY_DSN`/`OTEL_*` dapat diaktifkan di deployment tanpa perubahan kode.
 
 ## Menjalankan Proyek Secara Lokal
 
@@ -44,7 +50,7 @@ cargo run -- start
 - Health check: `GET http://localhost:5150/api/v1/health`
 - OpenAPI Swagger UI: `http://localhost:5150/swagger-ui/`
 - Seed data demo (idempotent, termasuk Bank Soal + paket GM-EXAM + E-Sertifikat Fase 2 + instrumen asesmen, rujukan karier, alumni showcase, lowongan, dan konten GM-INSPIRE Fase 3) dijalankan otomatis saat startup.
-- Jalankan uji integrasi backend (Fase 1, Fase 2 CBT/WebSocket/anti-cheat/sertifikat, Fase 3 asesmen & PDP gate, serta isolasi multi-sekolah):
+- Jalankan uji integrasi backend (Fase 1, Fase 2 CBT/WebSocket/anti-cheat/sertifikat, Fase 3 asesmen & PDP gate, Fase 4 AI PII/quota/RAG/worker/observability, serta isolasi multi-sekolah):
 
 ```bash
 cd genmatika-backend
@@ -82,6 +88,7 @@ Contoh alur Fase 2 di UI:
 
 Contoh alur Fase 3 di UI:
 - `/career` — tab **Asesmen Karier (Privat)** untuk siswa/alumni (mulai instrumen, jawab skala 1–5, lihat radar skor, rekomendasi kursus, peta jalan, dan catatan advisor); tab **Tinjauan Advisor** untuk `career_advisor`; tab **Profil Alumni Saya** untuk mengisi profil/portofolio dan mengaktifkan/mencabut persetujuan `alumni_public_showcase`; tab **Alumni Showcase / Pencarian Talenta** (recruiter); tab **Job Board** untuk melihat lowongan, melamar, dan mengelola lamaran/lowongan.
+- `/ai` — tab **GEN-Bot Chat** (pilih kursus, tanya materi, jawaban streaming SSE + sumber RAG, kartu kuota/privasi, audit pemakaian); tab **Penilaian Esai AI (Mentor)** (buat draf dari submission/jawaban esai, tinjau rubrik, setujui nilai final).
 - `/inspire` — tab **Inspirasi Hari Ini** (kutipan harian + kartu bagikan, carousel kutipan, kisah sukses dengan embed YouTube, tombol laporkan); tab **Tantangan, Refleksi & Poin** (tantangan mingguan, jurnal refleksi privat, lencana/streak/poin); tab **Moderasi & Konten** untuk `content_editor`/admin (antrean laporan, buat kutipan/kisah/tantangan).
 
 Endpoint utama Fase 3 (prefix `/api/v1`):
@@ -89,6 +96,21 @@ Endpoint utama Fase 3 (prefix `/api/v1`):
 - Alumni/Talent: `GET|PUT /alumni/profile`, `POST /alumni/visibility`, `GET|POST|PUT|DELETE /alumni/portfolios`, `GET /public/alumni`, `GET /talent`, `POST /users/me/consents`
 - Jobs: `GET|POST /jobs`, `GET|PUT /jobs/{id}`, `POST /jobs/{id}/apply`, `GET /job-applications`, `PUT /job-applications/{id}/status`, `GET /industry-partners`
 - Inspire: `GET /inspire/quotes/daily`, `GET|POST /inspire/quotes`, `GET|POST /inspire/stories`, `GET|POST /inspire/challenges`, `GET|POST /inspire/reflections`, `GET /users/me/achievements`, `GET|POST /inspire/reports`, `PUT /inspire/reports/{id}/resolve`
+
+## Konfigurasi AI Gateway (Fase 4)
+
+| Variabel | Default | Fungsi |
+| :--- | :--- | :--- |
+| `GENMATIKA_AI_API_KEY` | kosong | Jika diisi, memakai Gemini API (model `gemini-2.0-flash`); jika kosong, memakai penyedia lokal `grounded-local` yang menjawab hanya dari konteks RAG. |
+| `GENMATIKA_AI_MODEL` | `gemini-2.0-flash` | Model Gemini yang dipakai. |
+| `GENMATIKA_AI_DAILY_LIMIT` | `20` | Batas interaksi GEN-Bot per user per hari. |
+| `GENMATIKA_AI_MONTHLY_BUDGET_USD` | `50` | Hard budget cap sistem per bulan. |
+| `REDIS_URL` | `redis://127.0.0.1:6379` | Backend kuota/rate limit. Jika Redis tidak tersedia, gateway jatuh ke penyimpanan memori proses. |
+
+Endpoint AI utama (prefix `/api/v1`, semua kecuali health mensyaratkan Bearer token):
+`POST /ai/chat` (JSON), `POST /ai/chat/stream` (SSE), `GET /ai/quota`, `GET /ai/usage`, `POST /ai/knowledge/reindex` (admin/course_manager), `POST /ai/essays/draft`, `GET /ai/essay-drafts`, `PUT /ai/essay-drafts/{id}/review` (mentor/admin), `GET /ai/health`, `GET /metrics` (admin), `GET /health/ready`.
+
+> Catatan: `pgvector` tidak wajib terpasang. Migration akan mengaktifkan extension bila tersedia dan memakai kolom `VECTOR(768)`; jika tidak, kolom `TEXT` + cosine similarity di Rust. API key LLM tidak pernah dikirim ke frontend.
 
 ## Load Test CBT (k6)
 

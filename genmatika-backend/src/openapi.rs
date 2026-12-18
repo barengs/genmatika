@@ -36,6 +36,7 @@ use crate::{
             CsvImportReportDto, ImportSchoolUsersRequest, JoinClassRequest, SchoolDto,
             SchoolStudentDto,
         },
+        observability_service::{ProviderMetrics, SystemMetrics},
         user_service::UserListItemDto,
         certificate_service::{
             CertificateDto, IssueCertificateRequest, PublicCertificateVerificationDto,
@@ -104,6 +105,8 @@ impl Modify for SecurityAddon {
     modifiers(&SecurityAddon),
     paths(
         health::check,
+        health::ready,
+        health::metrics,
         ai::post_chat,
         ai::stream_chat,
         ai::get_usage,
@@ -364,6 +367,8 @@ impl Modify for SecurityAddon {
         CreateEssayDraftRequest,
         EssayDraftDto,
         ReviewDraftRequest,
+        SystemMetrics,
+        ProviderMetrics,
     )),
     tags(
         (name = "System", description = "Status layanan & health check"),
