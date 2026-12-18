@@ -29,6 +29,46 @@ services:
       timeout: 3s
       retries: 10
 
+  backend:
+    build:
+      context: ./genmatika-backend
+    container_name: genmatika-backend
+    restart: unless-stopped
+    ports:
+      - "${BACKEND_PORT:-5150}:5150"
+    environment:
+      PORT: 5150
+      DATABASE_URL: postgres://${POSTGRES_USER:-genmatika}:${POSTGRES_PASSWORD:-genmatika_dev}@postgres:5432/${POSTGRES_DB:-genmatika}
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:-genmatika-dev-jwt-secret-change-in-production-2026}
+      RUST_LOG: ${RUST_LOG:-info}
+      GENMATIKA_AI_API_KEY: ${GENMATIKA_AI_API_KEY:-}
+      GENMATIKA_AI_MODEL: ${GENMATIKA_AI_MODEL:-gemini-2.0-flash}
+      GENMATIKA_AI_DAILY_LIMIT: ${GENMATIKA_AI_DAILY_LIMIT:-20}
+      GENMATIKA_AI_MONTHLY_BUDGET_USD: ${GENMATIKA_AI_MONTHLY_BUDGET_USD:-50}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./genmatika-frontend
+      args:
+        NEXT_PUBLIC_API_ORIGIN: ${NEXT_PUBLIC_API_ORIGIN:-http://backend:5150}
+    container_name: genmatika-frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+    depends_on:
+      - backend
+
 volumes:
   genmatika_pgdata:
   genmatika_redisdata:
