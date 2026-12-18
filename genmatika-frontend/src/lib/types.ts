@@ -1469,3 +1469,110 @@ export interface AiReviewDraftRequest {
   final_score?: number;
   feedback?: string;
 }
+
+// =========================================================
+// RBAC — Database Menus & Role-Menu CRUD Matrix
+// =========================================================
+
+export interface RbacRole {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  is_system: boolean;
+  user_count: number;
+  menu_count: number;
+}
+
+export interface RbacMenu {
+  id: string;
+  code: string;
+  label: string;
+  href: string;
+  icon: string;
+  group_name: string;
+  badge?: string | null;
+  parent_id?: string | null;
+  sort_order: number;
+  is_external: boolean;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RoleMenuPermission {
+  role_id: string;
+  menu_id: string;
+  can_create: boolean;
+  can_read: boolean;
+  can_update: boolean;
+  can_delete: boolean;
+}
+
+export interface MyMenuItem {
+  id: string;
+  code: string;
+  label: string;
+  href: string;
+  icon: string;
+  group_name: string;
+  badge?: string | null;
+  parent_id?: string | null;
+  sort_order: number;
+  is_external: boolean;
+  can_create: boolean;
+  can_read: boolean;
+  can_update: boolean;
+  can_delete: boolean;
+}
+
+export interface RbacMatrix {
+  roles: RbacRole[];
+  menus: RbacMenu[];
+  permissions: RoleMenuPermission[];
+}
+
+export interface CreateRbacRoleRequest {
+  code: string;
+  name: string;
+  description?: string;
+}
+
+export interface UpdateRbacRoleRequest {
+  name: string;
+  description?: string;
+}
+
+export interface UpsertRbacMenuRequest {
+  code: string;
+  label: string;
+  href: string;
+  icon: string;
+  group_name: string;
+  badge?: string | null;
+  parent_id?: string | null;
+  sort_order: number;
+  is_external: boolean;
+  is_active: boolean;
+}
+
+export interface RoleMenuCrudInput {
+  menu_id: string;
+  can_create: boolean;
+  can_read: boolean;
+  can_update: boolean;
+  can_delete: boolean;
+}
+
+export interface UpdateRoleMatrixRequest {
+  permissions: RoleMenuCrudInput[];
+}
+
+export interface UpdateUserRolesRequest {
+  role_codes: string[];
+}
+
+export interface UserRolesResult {
+  user_id: string;
+  roles: string[];
+}

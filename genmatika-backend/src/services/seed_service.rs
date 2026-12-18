@@ -101,6 +101,8 @@ pub async fn seed_core_rbac(db: &DatabaseConnection) -> AppResult<()> {
     }
 
 
+    crate::services::rbac_service::seed_rbac_menus(db).await?;
+
     Ok(())
 }
 

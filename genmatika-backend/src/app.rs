@@ -41,6 +41,7 @@ impl Hooks for App {
             .add_route(controllers::auth::routes())
             .add_route(controllers::schools::routes())
             .add_route(controllers::users::routes())
+            .add_route(controllers::rbac::routes())
             .add_route(controllers::dashboard::routes())
             .add_route(controllers::news::routes())
             .add_route(controllers::learning::routes())

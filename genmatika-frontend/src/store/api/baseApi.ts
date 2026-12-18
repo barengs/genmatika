@@ -45,6 +45,7 @@ import type {
   CreateExamRequest,
   CreateJobRequest,
   CreateQuestionRequest,
+  CreateRbacRoleRequest,
   CreateReflectionRequest,
   CreateReportRequest,
   CreateSchoolRequest,
@@ -67,15 +68,20 @@ import type {
   LessonItem,
   LoginRequest,
   Motivation,
+  MyMenuItem,
   NewsCategory,
   PublicCertificateVerification,
   QuestionItem,
   QuizAttemptResult,
+  RbacMatrix,
+  RbacMenu,
+  RbacRole,
   RecentActivityItem,
   RegisterRequest,
   Reflection,
   ResolveReportRequest,
   ReviewCareerResultRequest,
+  RoleMenuPermission,
   SaveAnswerResult,
   SaveExamAnswerRequest,
   SchoolItem,
@@ -86,14 +92,19 @@ import type {
   UpdateApplicationStatusRequest,
   UpdateChallengeRequest,
   UpdateJobRequest,
+  UpdateRbacRoleRequest,
+  UpdateRoleMatrixRequest,
+  UpdateUserRolesRequest,
   UpsertAlumniProfileRequest,
   UpsertArticleRequest,
   UpsertPortfolioRequest,
   UpsertQuoteRequest,
+  UpsertRbacMenuRequest,
   UpsertStoryRequest,
   UserAchievements,
   UserListItem,
   UserProfile,
+  UserRolesResult,
 } from "@/lib/types";
 import type { RootState } from "@/store";
 
@@ -179,20 +190,21 @@ export const baseApi = createApi({
     "Reports",
     "Consents",
     "AI",
+    "Rbac",
   ],
   endpoints: (builder) => ({
     // Auth
     login: builder.mutation<ApiResponse<AuthPayload>, LoginRequest>({
       query: (body) => ({ url: "/auth/login", method: "POST", body }),
-      invalidatesTags: ["Auth", "Dashboard", "Schools", "Users", "Courses"],
+      invalidatesTags: ["Auth", "Rbac", "Dashboard", "Schools", "Users", "Courses"],
     }),
     register: builder.mutation<ApiResponse<AuthPayload>, RegisterRequest>({
       query: (body) => ({ url: "/auth/register", method: "POST", body }),
-      invalidatesTags: ["Auth", "Dashboard", "Users"],
+      invalidatesTags: ["Auth", "Rbac", "Dashboard", "Users"],
     }),
     logout: builder.mutation<ApiResponse<{ logged_out: boolean }>, void>({
       query: () => ({ url: "/auth/logout", method: "POST" }),
-      invalidatesTags: ["Auth", "Dashboard", "Schools", "Users", "Courses"],
+      invalidatesTags: ["Auth", "Rbac", "Dashboard", "Schools", "Users", "Courses"],
     }),
     getMe: builder.query<ApiResponse<UserProfile>, void>({
       query: () => "/auth/me",
@@ -836,6 +848,76 @@ export const baseApi = createApi({
       query: ({ id, body }) => ({ url: `/ai/essay-drafts/${id}/review`, method: "PUT", body }),
       invalidatesTags: ["AI"],
     }),
+
+    // ================= RBAC — Menu Database & Role Matrix CRUD =================
+    getMyMenus: builder.query<ApiResponse<MyMenuItem[]>, void>({
+      query: () => "/rbac/my-menus",
+      providesTags: ["Rbac", "Auth"],
+    }),
+    getRbacMatrix: builder.query<ApiResponse<RbacMatrix>, void>({
+      query: () => "/rbac/matrix",
+      providesTags: ["Rbac"],
+    }),
+    updateRoleMatrix: builder.mutation<
+      ApiResponse<RoleMenuPermission[]>,
+      { roleId: string; body: UpdateRoleMatrixRequest }
+    >({
+      query: ({ roleId, body }) => ({
+        url: `/rbac/roles/${roleId}/matrix`,
+        method: "PUT",
+        body,
+      }),
+      invalidatesTags: ["Rbac"],
+    }),
+    getRbacRoles: builder.query<ApiResponse<RbacRole[]>, void>({
+      query: () => "/rbac/roles",
+      providesTags: ["Rbac"],
+    }),
+    createRbacRole: builder.mutation<ApiResponse<RbacRole>, CreateRbacRoleRequest>({
+      query: (body) => ({ url: "/rbac/roles", method: "POST", body }),
+      invalidatesTags: ["Rbac"],
+    }),
+    updateRbacRole: builder.mutation<
+      ApiResponse<RbacRole>,
+      { id: string; body: UpdateRbacRoleRequest }
+    >({
+      query: ({ id, body }) => ({ url: `/rbac/roles/${id}`, method: "PUT", body }),
+      invalidatesTags: ["Rbac"],
+    }),
+    deleteRbacRole: builder.mutation<ApiResponse<{ deleted: boolean }>, string>({
+      query: (id) => ({ url: `/rbac/roles/${id}`, method: "DELETE" }),
+      invalidatesTags: ["Rbac"],
+    }),
+    getRbacMenus: builder.query<ApiResponse<RbacMenu[]>, void>({
+      query: () => "/rbac/menus",
+      providesTags: ["Rbac"],
+    }),
+    createRbacMenu: builder.mutation<ApiResponse<RbacMenu>, UpsertRbacMenuRequest>({
+      query: (body) => ({ url: "/rbac/menus", method: "POST", body }),
+      invalidatesTags: ["Rbac"],
+    }),
+    updateRbacMenu: builder.mutation<
+      ApiResponse<RbacMenu>,
+      { id: string; body: UpsertRbacMenuRequest }
+    >({
+      query: ({ id, body }) => ({ url: `/rbac/menus/${id}`, method: "PUT", body }),
+      invalidatesTags: ["Rbac"],
+    }),
+    deleteRbacMenu: builder.mutation<ApiResponse<{ deleted: boolean }>, string>({
+      query: (id) => ({ url: `/rbac/menus/${id}`, method: "DELETE" }),
+      invalidatesTags: ["Rbac"],
+    }),
+    updateUserRoles: builder.mutation<
+      ApiResponse<UserRolesResult>,
+      { userId: string; body: UpdateUserRolesRequest }
+    >({
+      query: ({ userId, body }) => ({
+        url: `/users/${userId}/roles`,
+        method: "PUT",
+        body,
+      }),
+      invalidatesTags: ["Users", "Rbac", "Auth"],
+    }),
   }),
 });
 
@@ -954,4 +1036,16 @@ export const {
   useCreateEssayDraftMutation,
   useGetEssayDraftsQuery,
   useReviewEssayDraftMutation,
+  useGetMyMenusQuery,
+  useGetRbacMatrixQuery,
+  useUpdateRoleMatrixMutation,
+  useGetRbacRolesQuery,
+  useCreateRbacRoleMutation,
+  useUpdateRbacRoleMutation,
+  useDeleteRbacRoleMutation,
+  useGetRbacMenusQuery,
+  useCreateRbacMenuMutation,
+  useUpdateRbacMenuMutation,
+  useDeleteRbacMenuMutation,
+  useUpdateUserRolesMutation,
 } = baseApi;

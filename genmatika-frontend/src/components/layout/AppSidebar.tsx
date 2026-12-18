@@ -1,66 +1,48 @@
 "use client";
 
+import { useMemo } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import {
-  Award,
-  BookOpen,
-  Bot,
-  Briefcase,
-  Building2,
-  ClipboardCheck,
-  ExternalLink,
-  Globe,
-  LayoutDashboard,
-  Newspaper,
-  Sparkles,
-  Users,
-  X,
-} from "lucide-react";
+import { X } from "lucide-react";
 import { useAppDispatch, useAppSelector } from "@/store";
 import { setMobileDrawerOpen } from "@/store/slices/uiSlice";
+import { useGetMyMenusQuery } from "@/store/api/baseApi";
+import { resolveMenuIcon } from "@/lib/menu-icons";
 import { cn } from "@/lib/utils";
+import type { MyMenuItem } from "@/lib/types";
 
-interface NavItem {
-  label: string;
-  href: string;
-  icon: React.ComponentType<{ className?: string }>;
-  badge?: string;
-  external?: boolean;
-}
-
-const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
-  {
-    title: "MENU UTAMA",
-    items: [
-      { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
-      { label: "GM-NEWS", href: "/news", icon: Newspaper },
-      { label: "GM-LEARN (LMS)", href: "/learning", icon: BookOpen },
-      { label: "GM-EXAM (CBT)", href: "/exam", icon: ClipboardCheck, badge: "CBT" },
-      { label: "GM-CAREER", href: "/career", icon: Briefcase },
-      { label: "GM-INSPIRE", href: "/inspire", icon: Sparkles },
-      { label: "GEN-BOT (AI)", href: "/ai", icon: Bot, badge: "AI" },
-    ],
-  },
-  {
-    title: "ORGANISASI & DATA",
-    items: [
-      { label: "Sekolah Mitra", href: "/schools", icon: Building2 },
-      { label: "Pengguna & RBAC", href: "/users", icon: Users },
-      { label: "E-Sertifikat", href: "/certificates", icon: Award },
-    ],
-  },
-  {
-    title: "PORTAL & API",
-    items: [
-      { label: "Landing Page", href: "/", icon: Globe },
-      { label: "OpenAPI Swagger", href: "/swagger-ui/", icon: ExternalLink, external: true },
-    ],
-  },
+const PUBLIC_FALLBACK_MENUS: Pick<
+  MyMenuItem,
+  "code" | "label" | "href" | "icon" | "group_name" | "badge" | "is_external"
+>[] = [
+  { code: "dashboard", label: "Dashboard", href: "/dashboard", icon: "LayoutDashboard", group_name: "MENU UTAMA", badge: null, is_external: false },
+  { code: "news", label: "GM-NEWS", href: "/news", icon: "Newspaper", group_name: "MENU UTAMA", badge: null, is_external: false },
+  { code: "learning", label: "GM-LEARN (LMS)", href: "/learning", icon: "BookOpen", group_name: "MENU UTAMA", badge: null, is_external: false },
+  { code: "landing", label: "Landing Page", href: "/", icon: "Globe", group_name: "PORTAL & API", badge: null, is_external: false },
 ];
 
 function SidebarContent({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
   const pathname = usePathname();
+  const user = useAppSelector((s) => s.auth.user);
+  const { data: myMenusRes, isLoading } = useGetMyMenusQuery(undefined, { skip: !user });
+
+  const navGroups = useMemo(() => {
+    const source = user
+      ? (myMenusRes?.data ?? [])
+      : PUBLIC_FALLBACK_MENUS;
+
+    const map = new Map<string, typeof source>();
+    for (const item of source) {
+      const key = item.group_name || "MENU UTAMA";
+      const list = map.get(key);
+      if (list) {
+        list.push(item);
+      } else {
+        map.set(key, [item]);
+      }
+    }
+    return Array.from(map.entries()).map(([title, items]) => ({ title, items }));
+  }, [myMenusRes?.data, user]);
 
   return (
     <div className="flex h-full flex-col bg-[var(--bg-sidebar)] text-slate-200">
@@ -103,74 +85,82 @@ function SidebarContent({ collapsed, onNavigate }: { collapsed: boolean; onNavig
         )}
       </div>
 
-      {/* Navigation Groups */}
+      {/* Dynamic Database-Driven Navigation Groups */}
       <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4" aria-label="Navigasi Dashboard">
-        {NAV_GROUPS.map((group) => (
-          <div key={group.title}>
-            {!collapsed && (
-              <div className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-widest text-slate-400">
-                {group.title}
-              </div>
-            )}
-            <ul className="space-y-1">
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                const active =
-                  item.href !== "/" &&
-                  !item.external &&
-                  (pathname === item.href || pathname.startsWith(`${item.href}/`));
+        {user && isLoading && navGroups.length === 0 ? (
+          <div className="space-y-2 px-1">
+            {Array.from({ length: 7 }).map((_, i) => (
+              <div key={i} className="h-9 animate-pulse rounded bg-white/10" />
+            ))}
+          </div>
+        ) : (
+          navGroups.map((group) => (
+            <div key={group.title}>
+              {!collapsed && (
+                <div className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-widest text-slate-400">
+                  {group.title}
+                </div>
+              )}
+              <ul className="space-y-1">
+                {group.items.map((item) => {
+                  const Icon = resolveMenuIcon(item.icon);
+                  const active =
+                    item.href !== "/" &&
+                    !item.is_external &&
+                    (pathname === item.href || pathname.startsWith(`${item.href}/`));
 
-                const classes = cn(
-                  "group flex items-center gap-3 rounded px-3 py-2.5 text-sm font-medium transition-colors",
-                  active
-                    ? "bg-[#1688D4] text-white"
-                    : "text-slate-300 hover:bg-white/10 hover:text-white",
-                  collapsed && "justify-center px-2",
-                );
+                  const classes = cn(
+                    "group flex items-center gap-3 rounded px-3 py-2.5 text-sm font-medium transition-colors",
+                    active
+                      ? "bg-[#1688D4] text-white"
+                      : "text-slate-300 hover:bg-white/10 hover:text-white",
+                    collapsed && "justify-center px-2",
+                  );
 
-                if (item.external) {
+                  if (item.is_external) {
+                    return (
+                      <li key={item.code}>
+                        <a
+                          href={item.href}
+                          target="_blank"
+                          rel="noreferrer"
+                          className={classes}
+                          title={collapsed ? item.label : undefined}
+                        >
+                          <Icon className="h-4 w-4 shrink-0" />
+                          {!collapsed && <span className="truncate">{item.label}</span>}
+                        </a>
+                      </li>
+                    );
+                  }
+
                   return (
-                    <li key={item.href}>
-                      <a
+                    <li key={item.code}>
+                      <Link
                         href={item.href}
-                        target="_blank"
-                        rel="noreferrer"
+                        onClick={onNavigate}
                         className={classes}
                         title={collapsed ? item.label : undefined}
                       >
-                        <Icon className="h-4 w-4 shrink-0" />
-                        {!collapsed && <span className="truncate">{item.label}</span>}
-                      </a>
+                        <Icon className={cn("h-4 w-4 shrink-0", active && "text-white")} />
+                        {!collapsed && (
+                          <>
+                            <span className="flex-1 truncate">{item.label}</span>
+                            {item.badge && (
+                              <span className="rounded-sm bg-[#FF9418] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                                {item.badge}
+                              </span>
+                            )}
+                          </>
+                        )}
+                      </Link>
                     </li>
                   );
-                }
-
-                return (
-                  <li key={item.href}>
-                    <Link
-                      href={item.href}
-                      onClick={onNavigate}
-                      className={classes}
-                      title={collapsed ? item.label : undefined}
-                    >
-                      <Icon className={cn("h-4 w-4 shrink-0", active && "text-white")} />
-                      {!collapsed && (
-                        <>
-                          <span className="flex-1 truncate">{item.label}</span>
-                          {item.badge && (
-                            <span className="rounded bg-[#FF9418] px-1.5 py-0.5 text-[10px] font-bold text-white">
-                              {item.badge}
-                            </span>
-                          )}
-                        </>
-                      )}
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ))}
+                })}
+              </ul>
+            </div>
+          ))
+        )}
       </nav>
 
       {/* Bottom Tagline */}
@@ -192,7 +182,6 @@ export function AppSidebar() {
 
   return (
     <>
-      {/* Desktop persistent sidebar (AdminLTE / Velzon pattern) */}
       <aside
         className={cn(
           "hidden shrink-0 border-r border-white/10 transition-all duration-200 lg:block",
@@ -204,14 +193,13 @@ export function AppSidebar() {
         </div>
       </aside>
 
-      {/* Mobile & tablet off-canvas drawer (< 1024px) */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div
             className="fixed inset-0 bg-slate-950/60 backdrop-blur-[1px]"
             onClick={() => dispatch(setMobileDrawerOpen(false))}
           />
-          <aside className="relative z-10 h-full w-[264px] shadow-2xl">
+          <aside className="relative z-10 h-full w-[264px] shadow-xl">
             <SidebarContent
               collapsed={false}
               onNavigate={() => dispatch(setMobileDrawerOpen(false))}
