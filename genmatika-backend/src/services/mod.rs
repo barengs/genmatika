@@ -1,4 +1,5 @@
 pub mod ai_gateway;
+pub mod ai_service;
 pub mod alumni_service;
 pub mod auth_service;
 pub mod career_service;
@@ -10,6 +11,7 @@ pub mod exam_service;
 pub mod learning_service;
 pub mod news_service;
 pub mod organization_service;
+pub mod seed_ai;
 pub mod seed_phase3;
 pub mod seed_service;
 pub mod user_service;

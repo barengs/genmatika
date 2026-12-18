@@ -1,0 +1,348 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import {
+  Bot,
+  Database,
+  Loader2,
+  RefreshCw,
+  Send,
+  ShieldCheck,
+  Sparkles,
+  UserRound,
+} from "lucide-react";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  useGetAiQuotaQuery,
+  useGetAiUsageQuery,
+  useGetCoursesQuery,
+  useReindexKnowledgeMutation,
+} from "@/store/api/baseApi";
+import { useAppSelector } from "@/store";
+import type { AiChatResponse, AiSource } from "@/lib/types";
+import { formatShortDate } from "@/lib/utils";
+
+interface Message {
+  role: "user" | "assistant";
+  content: string;
+  sources?: AiSource[];
+  meta?: AiChatResponse;
+}
+
+export default function AiAssistantPage() {
+  const token = useAppSelector((s) => s.auth.accessToken);
+  const roles = useAppSelector((s) => s.auth.user?.roles ?? []);
+  const canReindex =
+    roles.includes("super_admin") || roles.some((r) => ["admin", "course_manager"].includes(r));
+
+  const [courseId, setCourseId] = useState("");
+  const [input, setInput] = useState("");
+  const [messages, setMessages] = useState<Message[]>([
+    {
+      role: "assistant",
+      content:
+        "Halo! Saya GEN-Bot. Tanyakan materi dari kursus GENMATIKA yang sedang Anda ikuti. Jawaban saya disusun dari materi kursus dan selalu bersifat saran, bukan keputusan final.",
+    },
+  ]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const endRef = useRef<HTMLDivElement>(null);
+
+  const { data: coursesRes } = useGetCoursesQuery();
+  const { data: quotaRes } = useGetAiQuotaQuery();
+  const { data: usageRes } = useGetAiUsageQuery({ limit: 10 });
+  const [reindex, { isLoading: reindexing }] = useReindexKnowledgeMutation();
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
+
+  const send = async () => {
+    const text = input.trim();
+    if (!text || busy) return;
+    setError(null);
+    setBusy(true);
+    setMessages((prev) => [...prev, { role: "user", content: text }, { role: "assistant", content: "" }]);
+    setInput("");
+
+    try {
+      const response = await fetch("/api/v1/ai/chat/stream", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ message: text, course_id: courseId || undefined }),
+      });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => null);
+        throw new Error(payload?.message || `Permintaan gagal (${response.status})`);
+      }
+      const reader = response.body?.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let sources: AiSource[] = [];
+      let meta: AiChatResponse | undefined;
+
+      const handleEvent = (block: string) => {
+        const event = block.split("\n").find((l) => l.startsWith("event:"))?.slice(6).trim();
+        const dataLine = block.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim()).join("\n");
+        if (!event || !dataLine) return;
+        if (event === "token") {
+          setMessages((prev) => {
+            const copy = [...prev];
+            const last = copy[copy.length - 1];
+            if (last?.role === "assistant") copy[copy.length - 1] = { ...last, content: last.content + dataLine };
+            return copy;
+          });
+        } else if (event === "sources") {
+          try {
+            sources = JSON.parse(dataLine);
+          } catch {
+            sources = [];
+          }
+          setMessages((prev) => {
+            const copy = [...prev];
+            const last = copy[copy.length - 1];
+            if (last?.role === "assistant") copy[copy.length - 1] = { ...last, sources };
+            return copy;
+          });
+        } else if (event === "done") {
+          try {
+            meta = JSON.parse(dataLine);
+          } catch {
+            meta = undefined;
+          }
+          setMessages((prev) => {
+            const copy = [...prev];
+            const last = copy[copy.length - 1];
+            if (last?.role === "assistant") copy[copy.length - 1] = { ...last, sources, meta };
+            return copy;
+          });
+        }
+      };
+
+      if (reader) {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const blocks = buffer.split("\n\n");
+          buffer = blocks.pop() ?? "";
+          blocks.forEach(handleEvent);
+        }
+        if (buffer.trim()) handleEvent(buffer);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal menghubungi GEN-Bot.");
+      setMessages((prev) => prev.slice(0, -1));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const quota = quotaRes?.data;
+  const usage = usageRes?.data ?? [];
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="GEN-Bot — AI Learning Assistant"
+        subtitle="Asisten belajar RAG dari materi GENMATIKA. Seluruh teks disaring PII dan kuota dijaga di AI Gateway."
+        breadcrumbs={[{ label: "GENMATIKA", href: "/dashboard" }, { label: "GEN-Bot" }]}
+        actions={<Badge variant="orange">Fase 4</Badge>}
+      />
+
+      {error && (
+        <div className="rounded-lg bg-red-50 px-4 py-3 text-sm text-[#DC2626] dark:bg-red-950/40">
+          {error}
+        </div>
+      )}
+
+      <div className="grid gap-5 lg:grid-cols-12">
+        <div className="lg:col-span-8">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Bot className="h-4 w-4 text-[#1688D4]" /> Percakapan GEN-Bot
+              </CardTitle>
+              <div className="flex items-center gap-2">
+                <select
+                  value={courseId}
+                  onChange={(e) => setCourseId(e.target.value)}
+                  className="h-9 max-w-[260px] rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 text-xs"
+                >
+                  <option value="">Semua kursus saya</option>
+                  {(coursesRes?.data ?? []).map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.title}
+                    </option>
+                  ))}
+                </select>
+                <Badge variant="outline">{quota?.provider ?? "..."}</Badge>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <div className="h-[420px] space-y-4 overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-slate-50 p-4 dark:bg-slate-900/40">
+                {messages.map((message, idx) => (
+                  <div
+                    key={idx}
+                    className={`flex gap-3 ${message.role === "user" ? "flex-row-reverse" : ""}`}
+                  >
+                    <div
+                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white ${
+                        message.role === "user" ? "bg-[#7546B8]" : "bg-[#1688D4]"
+                      }`}
+                    >
+                      {message.role === "user" ? (
+                        <UserRound className="h-4 w-4" />
+                      ) : (
+                        <Bot className="h-4 w-4" />
+                      )}
+                    </div>
+                    <div
+                      className={`max-w-[80%] rounded-xl px-4 py-2.5 text-sm whitespace-pre-wrap ${
+                        message.role === "user"
+                          ? "bg-[#7546B8] text-white"
+                          : "bg-[var(--bg-card)] text-[var(--text-secondary)] shadow-sm"
+                      }`}
+                    >
+                      {message.content || (busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null)}
+                      {message.sources && message.sources.length > 0 && (
+                        <div className="mt-3 border-t border-[var(--border-subtle)] pt-2">
+                          <div className="mb-1.5 flex items-center gap-1 text-[11px] font-semibold text-[#1688D4]">
+                            <Database className="h-3 w-3" /> Sumber materi (RAG)
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {message.sources
+                              .filter((s) => s.relevance > 0)
+                              .map((s) => (
+                                <span
+                                  key={s.chunk_id}
+                                  title={s.excerpt}
+                                  className="rounded bg-[#1688D4]/10 px-2 py-0.5 text-[10px] text-[#1688D4]"
+                                >
+                                  {s.title}
+                                </span>
+                              ))}
+                          </div>
+                        </div>
+                      )}
+                      {message.meta && (
+                        <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] text-[var(--text-muted)]">
+                          <Badge variant="success">PII disamarkan: {message.meta.pii_redactions}</Badge>
+                          {message.meta.injection_blocked && <Badge variant="danger">Injection diblokir</Badge>}
+                          <span>Kuota {message.meta.quota.used}/{message.meta.quota.limit}</span>
+                          <span>{message.meta.disclaimer}</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+                <div ref={endRef} />
+              </div>
+
+              <div className="mt-4 flex gap-2">
+                <input
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      void send();
+                    }
+                  }}
+                  placeholder="Tanyakan materi kursus, misal: jelaskan perbedaan AI prediktif dan generatif..."
+                  className="h-11 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 text-sm"
+                  disabled={busy}
+                />
+                <Button variant="cta" onClick={send} disabled={busy || !input.trim()}>
+                  {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                  Kirim
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        <div className="space-y-4 lg:col-span-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-sm">
+                <ShieldCheck className="h-4 w-4 text-[#159B79]" /> Kuota & Privasi
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2 text-xs">
+              <div className="flex items-center justify-between rounded-lg bg-slate-50 p-2.5 dark:bg-slate-800/50">
+                <span className="text-[var(--text-secondary)]">Batas harian</span>
+                <span className="font-semibold text-[var(--text-primary)]">
+                  {quota?.daily_limit_per_user ?? "-"} interaksi
+                </span>
+              </div>
+              <div className="flex items-center justify-between rounded-lg bg-slate-50 p-2.5 dark:bg-slate-800/50">
+                <span className="text-[var(--text-secondary)]">Anggaran bulanan</span>
+                <span className="font-semibold text-[var(--text-primary)]">
+                  ${quota?.monthly_budget_usd?.toFixed(2) ?? "-"}
+                </span>
+              </div>
+              <div className="flex items-center justify-between rounded-lg bg-slate-50 p-2.5 dark:bg-slate-800/50">
+                <span className="text-[var(--text-secondary)]">Backend kuota</span>
+                <Badge variant="info">{quota?.provider ?? "-"}</Badge>
+              </div>
+              <p className="rounded-lg bg-[#159B79]/8 p-2.5 leading-relaxed text-[var(--text-secondary)]">
+                Nama, email, telepon, NISN, dan nama sekolah disamarkan otomatis sebelum dikirim ke penyedia AI.
+              </p>
+              {canReindex && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="w-full"
+                  disabled={!courseId || reindexing}
+                  onClick={async () => {
+                    try {
+                      await reindex({ course_id: courseId }).unwrap();
+                    } catch {
+                      setError("Gagal memperbarui knowledge base.");
+                    }
+                  }}
+                >
+                  {reindexing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+                  Indeks Ulang Materi Kursus
+                </Button>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-sm">
+                <Sparkles className="h-4 w-4 text-[#7546B8]" /> Audit Pemakaian AI
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {usage.length === 0 && <p className="text-xs text-[var(--text-muted)]">Belum ada aktivitas AI.</p>}
+              {usage.map((log) => (
+                <div key={log.id} className="rounded-lg border border-[var(--border-subtle)] p-2.5 text-[11px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <Badge variant={log.status === "success" ? "success" : "warning"}>{log.status}</Badge>
+                    <span className="text-[var(--text-muted)]">{formatShortDate(log.created_at)}</span>
+                  </div>
+                  <p className="mt-1 line-clamp-2 text-[var(--text-secondary)]">{log.redacted_prompt}</p>
+                  <div className="mt-1 flex items-center gap-2 text-[10px] text-[var(--text-muted)]">
+                    <span>{log.provider}</span>
+                    <span>• {log.total_tokens} token</span>
+                    <span>• {log.pii_redactions} PII</span>
+                    <span>• {log.latency_ms} ms</span>
+                  </div>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}

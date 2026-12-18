@@ -75,7 +75,7 @@ impl MigrationTrait for Migration {
                 prompt_tokens INTEGER NOT NULL DEFAULT 0,
                 completion_tokens INTEGER NOT NULL DEFAULT 0,
                 total_tokens INTEGER NOT NULL DEFAULT 0,
-                estimated_cost_usd NUMERIC(12,6) NOT NULL DEFAULT 0,
+                estimated_cost_usd DOUBLE PRECISION NOT NULL DEFAULT 0,
                 pii_redactions INTEGER NOT NULL DEFAULT 0,
                 status VARCHAR(20) NOT NULL DEFAULT 'success'
                     CHECK (status IN ('success','error','quota_exceeded')),
@@ -97,7 +97,7 @@ impl MigrationTrait for Migration {
                 question_id UUID REFERENCES questions(id) ON DELETE CASCADE,
                 user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                 draft_feedback TEXT NOT NULL DEFAULT '',
-                suggested_score NUMERIC(8,2),
+                suggested_score DOUBLE PRECISION,
                 rubric_breakdown JSONB NOT NULL DEFAULT '[]'::jsonb,
                 status VARCHAR(20) NOT NULL DEFAULT 'pending'
                     CHECK (status IN ('pending','ready','approved','rejected')),
@@ -110,6 +110,13 @@ impl MigrationTrait for Migration {
                 ON ai_essay_drafts(submission_id);
             CREATE INDEX IF NOT EXISTS idx_ai_essay_drafts_status
                 ON ai_essay_drafts(status, created_at DESC);
+
+            ALTER TABLE ai_usage_logs
+                ALTER COLUMN estimated_cost_usd TYPE DOUBLE PRECISION
+                USING estimated_cost_usd::double precision;
+            ALTER TABLE ai_essay_drafts
+                ALTER COLUMN suggested_score TYPE DOUBLE PRECISION
+                USING suggested_score::double precision;
             "#,
         )
         .await?;

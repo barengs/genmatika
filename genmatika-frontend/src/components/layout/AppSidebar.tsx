@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   Award,
   BookOpen,
+  Bot,
   Briefcase,
   Building2,
   ClipboardCheck,
@@ -38,6 +39,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
       { label: "GM-EXAM (CBT)", href: "/exam", icon: ClipboardCheck, badge: "CBT" },
       { label: "GM-CAREER", href: "/career", icon: Briefcase },
       { label: "GM-INSPIRE", href: "/inspire", icon: Sparkles },
+      { label: "GEN-BOT (AI)", href: "/ai", icon: Bot, badge: "AI" },
     ],
   },
   {

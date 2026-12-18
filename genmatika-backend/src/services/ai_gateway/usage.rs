@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
@@ -53,7 +54,7 @@ pub async fn log_usage(db: &DatabaseConnection, input: UsageLogInput) -> AppResu
     Ok(())
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct UsageLogDto {
     pub id: Uuid,
     pub user_id: Uuid,
@@ -100,11 +101,11 @@ pub async fn list_usage(
                 user_id: row.try_get("", "user_id")?,
                 service: row.try_get("", "service")?,
                 provider: row.try_get("", "provider")?,
-                total_tokens: row.try_get("", "total_tokens")?,
+                total_tokens: row.try_get::<i32>("", "total_tokens")? as i64,
                 estimated_cost_usd: row.try_get("", "estimated_cost_usd")?,
-                pii_redactions: row.try_get("", "pii_redactions")?,
+                pii_redactions: row.try_get::<i32>("", "pii_redactions")? as i64,
                 status: row.try_get("", "status")?,
-                latency_ms: row.try_get("", "latency_ms")?,
+                latency_ms: row.try_get::<i32>("", "latency_ms")? as i64,
                 redacted_prompt: row.try_get("", "redacted_prompt")?,
                 created_at: row.try_get("", "created_at")?,
             })

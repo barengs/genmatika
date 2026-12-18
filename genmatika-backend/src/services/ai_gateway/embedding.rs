@@ -18,8 +18,8 @@ pub fn embed(text: &str) -> Vec<f32> {
             hash = hash.wrapping_mul(1099511628211);
         }
         let idx = (hash % EMBEDDING_DIM as u64) as usize;
-        let sign = if (hash >> 32) & 1 == 0 { 1.0 } else { -1.0 };
-        vector[idx] += sign;
+        // Bobot positif => cosine selalu >= 0 dan merepresentasikan overlap token.
+        vector[idx] += 1.0;
     }
     let norm = vector.iter().map(|v| v * v).sum::<f32>().sqrt();
     if norm > 0.0 {

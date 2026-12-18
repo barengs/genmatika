@@ -1,7 +1,8 @@
 use std::{collections::HashMap, sync::Arc};
 
 use chrono::{Duration, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     net::TcpStream,
@@ -9,7 +10,7 @@ use tokio::{
 };
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct QuotaDecision {
     pub allowed: bool,
     pub used: i64,
@@ -70,7 +71,15 @@ impl Default for QuotaManager {
     }
 }
 
+static GLOBAL_QUOTA: std::sync::OnceLock<QuotaManager> = std::sync::OnceLock::new();
+
 impl QuotaManager {
+    /// satu instance bersama sehingga kuota fallback memori tetap konsisten
+    /// antar request ketika Redis tidak tersedia.
+    pub fn global() -> &'static Self {
+        GLOBAL_QUOTA.get_or_init(Self::new)
+    }
+
     pub fn new() -> Self {
         Self {
             redis_url: std::env::var("REDIS_URL")

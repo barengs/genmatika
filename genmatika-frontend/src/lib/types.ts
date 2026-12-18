@@ -1356,3 +1356,64 @@ export interface ResolveReportRequest {
   resolution_note?: string;
   take_down?: boolean;
 }
+
+// =========================================================
+// AI ENGINE — GEN-Bot RAG, PII Filter & Quota (Fase 4)
+// =========================================================
+
+export interface AiChatRequest {
+  message: string;
+  course_id?: string;
+  lesson_id?: string;
+}
+
+export interface AiSource {
+  chunk_id: string;
+  title: string;
+  excerpt: string;
+  relevance: number;
+}
+
+export interface AiQuotaDecision {
+  allowed: boolean;
+  used: number;
+  limit: number;
+  backend: string;
+  reset_at: string;
+  reason?: string | null;
+}
+
+export interface AiChatResponse {
+  answer: string;
+  sources: AiSource[];
+  provider: string;
+  pii_redactions: number;
+  injection_blocked: boolean;
+  quota: AiQuotaDecision;
+  disclaimer: string;
+}
+
+export interface AiQuotaConfig {
+  daily_limit_per_user: number;
+  monthly_budget_usd: number;
+  provider: string;
+}
+
+export interface AiUsageLog {
+  id: string;
+  user_id: string;
+  service: string;
+  provider: string;
+  total_tokens: number;
+  estimated_cost_usd: number;
+  pii_redactions: number;
+  status: string;
+  latency_ms: number;
+  redacted_prompt: string;
+  created_at: string;
+}
+
+export interface AiReindexResult {
+  chunks_indexed: number;
+  course_id: string;
+}

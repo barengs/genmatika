@@ -5,7 +5,7 @@ use utoipa::{
 
 use crate::{
     controllers::{
-        auth, career, certificates, dashboard, exam, health, inspire, learning, news, schools,
+        ai, auth, career, certificates, dashboard, exam, health, inspire, learning, news, schools,
         users,
     },
     dto::{ErrorResponse, PaginationMeta},
@@ -60,6 +60,8 @@ use crate::{
             PointsLedgerDto, ReflectionDto, ResolveReportRequest, UpdateChallengeRequest,
             UpsertQuoteRequest, UpsertStoryRequest, UserAchievementsDto,
         },
+        ai_gateway::{QuotaDecision, UsageLogDto},
+        ai_service::{ChatRequest, ChatResponse, ChatSource},
         exam_service::{
             CheatEventRequest, CheatEventResultDto, CheatEventTypeCountDto, CompetencyMasteryDto,
             CreateExamRequest, CreateQuestionRequest, ExamAnalyticsDto, ExamCheatLogDto,
@@ -101,6 +103,11 @@ impl Modify for SecurityAddon {
     modifiers(&SecurityAddon),
     paths(
         health::check,
+        ai::post_chat,
+        ai::stream_chat,
+        ai::get_usage,
+        ai::get_quota,
+        ai::reindex,
         auth::register,
         auth::login,
         auth::refresh,
@@ -345,6 +352,11 @@ impl Modify for SecurityAddon {
         CreateReportRequest,
         ResolveReportRequest,
         ContentReportDto,
+        ChatRequest,
+        ChatResponse,
+        ChatSource,
+        QuotaDecision,
+        UsageLogDto,
     )),
     tags(
         (name = "System", description = "Status layanan & health check"),

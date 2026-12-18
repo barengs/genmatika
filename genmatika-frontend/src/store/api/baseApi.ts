@@ -4,6 +4,11 @@ import type {
   AlumniPortfolio,
   AlumniProfile,
   AlumniVisibility,
+  AiChatRequest,
+  AiChatResponse,
+  AiQuotaConfig,
+  AiReindexResult,
+  AiUsageLog,
   ApiResponse,
   ApplyJobRequest,
   ArticleComment,
@@ -166,6 +171,7 @@ export const baseApi = createApi({
     "Achievements",
     "Reports",
     "Consents",
+    "AI",
   ],
   endpoints: (builder) => ({
     // Auth
@@ -777,6 +783,24 @@ export const baseApi = createApi({
       query: ({ id, body }) => ({ url: `/inspire/reports/${id}/resolve`, method: "PUT", body }),
       invalidatesTags: ["Reports", "Inspire"],
     }),
+
+    // ================= AI ENGINE / GEN-BOT (Fase 4) =================
+    postAiChat: builder.mutation<ApiResponse<AiChatResponse>, AiChatRequest>({
+      query: (body) => ({ url: "/ai/chat", method: "POST", body }),
+      invalidatesTags: ["AI"],
+    }),
+    getAiQuota: builder.query<ApiResponse<AiQuotaConfig>, void>({
+      query: () => "/ai/quota",
+      providesTags: ["AI"],
+    }),
+    getAiUsage: builder.query<ApiResponse<AiUsageLog[]>, { limit?: number } | void>({
+      query: (params) => `/ai/usage?limit=${params?.limit ?? 25}`,
+      providesTags: ["AI"],
+    }),
+    reindexKnowledge: builder.mutation<ApiResponse<AiReindexResult>, { course_id: string }>({
+      query: (body) => ({ url: "/ai/knowledge/reindex", method: "POST", body }),
+      invalidatesTags: ["AI"],
+    }),
   }),
 });
 
@@ -886,4 +910,8 @@ export const {
   useGetReportsQuery,
   useCreateReportMutation,
   useResolveReportMutation,
+  usePostAiChatMutation,
+  useGetAiQuotaQuery,
+  useGetAiUsageQuery,
+  useReindexKnowledgeMutation,
 } = baseApi;

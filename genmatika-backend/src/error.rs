@@ -30,6 +30,9 @@ pub enum AppError {
     #[error("{0}")]
     Validation(String),
 
+    #[error("{0}")]
+    TooManyRequests(String),
+
     #[error("Terjadi kesalahan internal pada server")]
     Internal(String),
 }
@@ -44,6 +47,7 @@ impl AppError {
             Self::NotFound(_) => (StatusCode::NOT_FOUND, "NOT_FOUND"),
             Self::Conflict(_) => (StatusCode::CONFLICT, "CONFLICT"),
             Self::Validation(_) => (StatusCode::UNPROCESSABLE_ENTITY, "VALIDATION_ERROR"),
+            Self::TooManyRequests(_) => (StatusCode::TOO_MANY_REQUESTS, "RATE_LIMITED"),
             Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_SERVER_ERROR"),
         }
     }
