@@ -1,3 +1,4 @@
+pub mod ai_gateway;
 pub mod alumni_service;
 pub mod auth_service;
 pub mod career_service;

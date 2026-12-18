@@ -4,6 +4,7 @@ mod m20261218_000001_foundation;
 mod m20261218_000002_phase1_news_lms;
 mod m20261218_000003_phase2_exam_certificates;
 mod m20261218_000004_phase3_career_inspire;
+mod m20261218_000005_ai_engine;
 
 pub struct Migrator;
 
@@ -15,6 +16,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261218_000002_phase1_news_lms::Migration),
             Box::new(m20261218_000003_phase2_exam_certificates::Migration),
             Box::new(m20261218_000004_phase3_career_inspire::Migration),
+            Box::new(m20261218_000005_ai_engine::Migration),
         ]
     }
 }
