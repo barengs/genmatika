@@ -19,6 +19,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CareerRadarChart } from "@/components/career/CareerRadarChart";
 import {
   useGetAssessmentTypesQuery,
+  useInterpretCareerWithAiMutation,
   useGetCareerResultQuery,
   useGetCareerResultsQuery,
   useStartAssessmentMutation,
@@ -45,6 +46,9 @@ export function CareerAssessmentPanel({ canTakeAssessment }: Props) {
   const [view, setView] = useState<View>({ kind: "catalog" });
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [error, setError] = useState<string | null>(null);
+  const [aiNarrative, setAiNarrative] = useState<string | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [interpret, { isLoading: interpreting }] = useInterpretCareerWithAiMutation();
 
   const { data: typesRes, isLoading: typesLoading } = useGetAssessmentTypesQuery();
   const { data: historyRes } = useGetCareerResultsQuery({ per_page: 20 });
@@ -290,9 +294,41 @@ export function CareerAssessmentPanel({ canTakeAssessment }: Props) {
               </div>
             </CardHeader>
             <CardContent className="space-y-4">
-              <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
-                {displayedResult.summary_text}
-              </p>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <p className="flex-1 text-sm leading-relaxed text-[var(--text-secondary)]">
+                  {displayedResult.summary_text}
+                </p>
+                <Button
+                  variant="subtle"
+                  size="sm"
+                  disabled={interpreting || aiLoading}
+                  onClick={async () => {
+                    setAiLoading(true);
+                    setError(null);
+                    try {
+                      const res = await interpret({ result_id: displayedResult.id }).unwrap();
+                      setAiNarrative(res.data.narrative);
+                    } catch (err) {
+                      const apiErr = err as { data?: { message?: string } };
+                      setError(apiErr?.data?.message || "Gagal membuat interpretasi AI.");
+                    } finally {
+                      setAiLoading(false);
+                    }
+                  }}
+                >
+                  {(interpreting || aiLoading) ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                  Interpretasi AI
+                </Button>
+              </div>
+              {aiNarrative && (
+                <div className="rounded-lg border-l-4 border-[#7546B8] bg-[#7546B8]/8 p-3 text-sm text-[var(--text-secondary)]">
+                  <div className="mb-1 flex items-center gap-2 text-xs font-semibold text-[#7546B8]">
+                    <Sparkles className="h-4 w-4" /> Saran AI Career Helper
+                    <Badge variant="purple">Bukan Keputusan Final</Badge>
+                  </div>
+                  {aiNarrative}
+                </div>
+              )}
               {displayedResult.advisor_notes && (
                 <div className="rounded-lg border-l-4 border-[#159B79] bg-[#159B79]/8 p-3 text-sm">
                   <div className="mb-1 flex items-center gap-2 text-xs font-semibold text-[#159B79]">

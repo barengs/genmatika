@@ -9,6 +9,7 @@ import {
   Plus,
   Save,
   ShieldCheck,
+  Sparkles,
   Swords,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -16,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
+  useAssistContentWithAiMutation,
   useCreateChallengeMutation,
   useCreateQuoteMutation,
   useCreateStoryMutation,
@@ -45,6 +47,10 @@ export function InspireEditor() {
     points_reward: 25,
     status: "active",
   });
+  const [aiSource, setAiSource] = useState("");
+  const [aiKind, setAiKind] = useState("summarize");
+  const [aiOutput, setAiOutput] = useState<string | null>(null);
+  const [assistContent, { isLoading: assisting }] = useAssistContentWithAiMutation();
   const [resolveNotes, setResolveNotes] = useState<Record<string, string>>({});
   const [takeDown, setTakeDown] = useState<Record<string, boolean>>({});
 
@@ -143,6 +149,60 @@ export function InspireEditor() {
           {error || notice}
         </div>
       )}
+
+      <Card className="border-[#7546B8]/40">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-sm">
+            <Sparkles className="h-4 w-4 text-[#7546B8]" /> AI Content Assistant
+          </CardTitle>
+          <Badge variant="purple">Bukan Keputusan Final</Badge>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="grid gap-3 md:grid-cols-4">
+            <textarea
+              rows={2}
+              value={aiSource}
+              onChange={(e) => setAiSource(e.target.value)}
+              placeholder="Teks sumber (berita, materi, atau ide konten)..."
+              className="md:col-span-3 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm"
+            />
+            <div className="flex flex-col gap-2">
+              <select
+                value={aiKind}
+                onChange={(e) => setAiKind(e.target.value)}
+                className="h-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 text-xs"
+              >
+                <option value="summarize">Ringkas</option>
+                <option value="idea">Ide Konten</option>
+              </select>
+              <Button
+                variant="electric"
+                size="sm"
+                disabled={assisting || !aiSource.trim()}
+                onClick={async () => {
+                  setError(null);
+                  try {
+                    const res = await assistContent({ kind: aiKind, source_text: aiSource }).unwrap();
+                    setAiOutput(res.data.output);
+                    setNotice("Draf AI siap ditinjau dan disunting sebelum publish.");
+                  } catch (err) {
+                    const apiErr = err as { data?: { message?: string } };
+                    setError(apiErr?.data?.message || "Gagal membuat draf konten.");
+                  }
+                }}
+              >
+                {assisting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                Bantu Tulis
+              </Button>
+            </div>
+          </div>
+          {aiOutput && (
+            <div className="rounded-lg bg-[#7546B8]/8 p-3 text-xs leading-relaxed text-[var(--text-secondary)]">
+              {aiOutput}
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       <div className="flex flex-wrap gap-2 border-b border-[var(--border-subtle)] pb-3">
         {[

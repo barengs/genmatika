@@ -108,7 +108,7 @@ Endpoint utama Fase 3 (prefix `/api/v1`):
 | `REDIS_URL` | `redis://127.0.0.1:6379` | Backend kuota/rate limit. Jika Redis tidak tersedia, gateway jatuh ke penyimpanan memori proses. |
 
 Endpoint AI utama (prefix `/api/v1`, semua kecuali health mensyaratkan Bearer token):
-`POST /ai/chat` (JSON), `POST /ai/chat/stream` (SSE), `GET /ai/quota`, `GET /ai/usage`, `POST /ai/knowledge/reindex` (admin/course_manager), `POST /ai/essays/draft`, `GET /ai/essay-drafts`, `PUT /ai/essay-drafts/{id}/review` (mentor/admin), `GET /ai/health`, `GET /metrics` (admin), `GET /health/ready`.
+`POST /ai/chat` (JSON), `POST /ai/chat/stream` (SSE), `POST /ai/career/interpret` (Career Helper), `POST /ai/content/assist` (Content Assistant), `GET /ai/quota`, `GET /ai/usage`, `POST /ai/knowledge/reindex` (admin/course_manager), `POST /ai/essays/draft`, `GET /ai/essay-drafts`, `PUT /ai/essay-drafts/{id}/review` (mentor/admin), `GET /ai/health`, `GET /metrics` (admin), `GET /health/ready`.
 
 > Catatan: `pgvector` tidak wajib terpasang. Migration akan mengaktifkan extension bila tersedia dan memakai kolom `VECTOR(768)`; jika tidak, kolom `TEXT` + cosine similarity di Rust. API key LLM tidak pernah dikirim ke frontend.
 

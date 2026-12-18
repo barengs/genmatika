@@ -19,6 +19,10 @@ use crate::{
     error::AppResult,
     middlewares::{AuthUser, require_any_role},
     services::{
+        ai_assistant_service::{
+            CareerInterpretDto, CareerInterpretRequest, ContentAssistDto, ContentAssistRequest,
+            assist_content, interpret_career,
+        },
         ai_essay_service::{
             CreateEssayDraftRequest, EssayDraftDto, ReviewDraftRequest, create_draft, list_drafts,
             review_draft,
@@ -221,6 +225,40 @@ pub async fn review_essay_draft(
     Ok(Json(ApiResponse::ok("Peninjauan draf berhasil disimpan", data)))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/ai/career/interpret",
+    tag = "AI",
+    security(("bearer_auth" = [])),
+    request_body = CareerInterpretRequest,
+    responses((status = 200, description = "Narasi AI atas hasil asesmen karier privat", body = ApiResponse<CareerInterpretDto>))
+)]
+pub async fn interpret_career_result(
+    State(ctx): State<AppContext>,
+    auth: AuthUser,
+    Json(req): Json<CareerInterpretRequest>,
+) -> AppResult<Json<ApiResponse<CareerInterpretDto>>> {
+    let data = interpret_career(&ctx.db, &auth, req).await?;
+    Ok(Json(ApiResponse::ok("Interpretasi AI berhasil dibuat", data)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/ai/content/assist",
+    tag = "AI",
+    security(("bearer_auth" = [])),
+    request_body = ContentAssistRequest,
+    responses((status = 200, description = "Draf ringkasan/ide konten untuk editor", body = ApiResponse<ContentAssistDto>))
+)]
+pub async fn assist_editor_content(
+    State(ctx): State<AppContext>,
+    auth: AuthUser,
+    Json(req): Json<ContentAssistRequest>,
+) -> AppResult<Json<ApiResponse<ContentAssistDto>>> {
+    let data = assist_content(&ctx.db, &auth, req).await?;
+    Ok(Json(ApiResponse::ok("Draf konten berhasil dibuat", data)))
+}
+
 pub async fn ai_health(State(_ctx): State<AppContext>) -> Json<ApiResponse<serde_json::Value>> {
     Json(ApiResponse::ok(
         "AI gateway aktif",
@@ -236,6 +274,8 @@ pub fn routes() -> Routes {
         .add("/ai/usage", get(get_usage))
         .add("/ai/quota", get(get_quota))
         .add("/ai/knowledge/reindex", post(reindex))
+        .add("/ai/career/interpret", post(interpret_career_result))
+        .add("/ai/content/assist", post(assist_editor_content))
         .add("/ai/essays/draft", post(create_essay_draft))
         .add("/ai/essay-drafts", get(list_essay_drafts))
         .add("/ai/essay-drafts/{id}/review", put(review_essay_draft))

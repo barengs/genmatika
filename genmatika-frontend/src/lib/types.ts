@@ -1418,6 +1418,29 @@ export interface AiReindexResult {
   course_id: string;
 }
 
+export interface AiCareerInterpretRequest {
+  result_id: string;
+}
+
+export interface AiCareerInterpret {
+  result_id: string;
+  narrative: string;
+  provider: string;
+  disclaimer: string;
+}
+
+export interface AiContentAssistRequest {
+  kind: string;
+  source_text: string;
+}
+
+export interface AiContentAssist {
+  kind: string;
+  output: string;
+  provider: string;
+  disclaimer: string;
+}
+
 export interface AiEssayDraft {
   id: string;
   submission_id?: string | null;

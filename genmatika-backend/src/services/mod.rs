@@ -1,4 +1,5 @@
 pub mod ai_gateway;
+pub mod ai_assistant_service;
 pub mod ai_essay_service;
 pub mod ai_service;
 pub mod alumni_service;
