@@ -31,6 +31,8 @@ import {
   useUpdatePortfolioMutation,
 } from "@/store/api/baseApi";
 import type { AlumniPortfolio, UpsertPortfolioRequest } from "@/lib/types";
+import { getApiErrorMessage } from "@/lib/api-error";
+import { notify } from "@/lib/notify";
 import { formatShortDate } from "@/lib/utils";
 
 const EMPTY_PORTFOLIO: UpsertPortfolioRequest = {
@@ -107,6 +109,21 @@ export function AlumniProfilePanel({ isAlumni, canBePublic }: Props) {
     e.preventDefault();
     setError(null);
     setNotice(null);
+    if (!isAlumni) {
+      const warnMsg = "Hanya akun dengan peran alumni yang dapat menyimpan perubahan profil.";
+      setError(warnMsg);
+      notify.warning(warnMsg);
+      return;
+    }
+    if (form.graduation_batch) {
+      const batchYear = Number(form.graduation_batch);
+      if (Number.isNaN(batchYear) || batchYear < 1980 || batchYear > 2100) {
+        const warnMsg = "Tahun wisuda harus berada di antara 1980 dan 2100.";
+        setError(warnMsg);
+        notify.warning(warnMsg);
+        return;
+      }
+    }
     try {
       await saveProfile({
         graduation_batch: form.graduation_batch ? Number(form.graduation_batch) : undefined,
@@ -122,11 +139,14 @@ export function AlumniProfilePanel({ isAlumni, canBePublic }: Props) {
         avatar_url: form.avatar_url || undefined,
         is_open_to_work: form.is_open_to_work,
       }).unwrap();
-      setNotice("Profil alumni berhasil disimpan.");
+      const successMsg = "Profil alumni berhasil disimpan.";
+      setNotice(successMsg);
+      notify.success(successMsg);
       refetch();
     } catch (err) {
-      const apiErr = err as { data?: { message?: string } };
-      setError(apiErr?.data?.message || "Gagal menyimpan profil.");
+      const msg = getApiErrorMessage(err, "Gagal menyimpan profil alumni. Silakan coba lagi.");
+      setError(msg);
+      notify.error(msg);
     }
   };
 
@@ -139,13 +159,17 @@ export function AlumniProfilePanel({ isAlumni, canBePublic }: Props) {
           consent_type: "alumni_public_showcase",
           is_granted: true,
         }).unwrap();
+        notify.success("Persetujuan Alumni Showcase berhasil dicatat.");
       }
       await setVisibility({ is_public: true }).unwrap();
-      setNotice("Persetujuan publik aktif. Profil Anda kini dapat dilihat publik dan recruiter.");
+      const successMsg = "Persetujuan publik aktif. Profil Anda kini dapat dilihat publik dan recruiter.";
+      setNotice(successMsg);
+      notify.success(successMsg);
       refetch();
     } catch (err) {
-      const apiErr = err as { data?: { message?: string } };
-      setError(apiErr?.data?.message || "Gagal mengaktifkan visibilitas publik.");
+      const msg = getApiErrorMessage(err, "Gagal mengaktifkan visibilitas publik. Silakan coba lagi.");
+      setError(msg);
+      notify.error(msg);
     }
   };
 
@@ -154,11 +178,14 @@ export function AlumniProfilePanel({ isAlumni, canBePublic }: Props) {
     setNotice(null);
     try {
       await setVisibility({ is_public: false }).unwrap();
-      setNotice("Visibilitas publik dimatikan dan persetujuan dicabut. Data Anda tidak lagi tampil.");
+      const successMsg = "Visibilitas publik dimatikan dan persetujuan dicabut. Data Anda tidak lagi tampil.";
+      setNotice(successMsg);
+      notify.success(successMsg);
       refetch();
     } catch (err) {
-      const apiErr = err as { data?: { message?: string } };
-      setError(apiErr?.data?.message || "Gagal mematikan visibilitas publik.");
+      const msg = getApiErrorMessage(err, "Gagal mematikan visibilitas publik. Silakan coba lagi.");
+      setError(msg);
+      notify.error(msg);
     }
   };
 
@@ -186,6 +213,12 @@ export function AlumniProfilePanel({ isAlumni, canBePublic }: Props) {
   const handlePortfolioSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (!portfolio.title.trim()) {
+      const warnMsg = "Judul proyek wajib diisi.";
+      setError(warnMsg);
+      notify.warning(warnMsg);
+      return;
+    }
     try {
       const payload: UpsertPortfolioRequest = {
         ...portfolio,
@@ -195,18 +228,23 @@ export function AlumniProfilePanel({ isAlumni, canBePublic }: Props) {
       };
       if (editingId) {
         await updatePortfolio({ id: editingId, body: payload }).unwrap();
-        setNotice("Portofolio diperbarui.");
+        const successMsg = "Portofolio berhasil diperbarui.";
+        setNotice(successMsg);
+        notify.success(successMsg);
       } else {
         await createPortfolio(payload).unwrap();
-        setNotice("Portofolio ditambahkan.");
+        const successMsg = "Portofolio berhasil ditambahkan.";
+        setNotice(successMsg);
+        notify.success(successMsg);
       }
       setPortfolioOpen(false);
       setEditingId(null);
       setPortfolio(EMPTY_PORTFOLIO);
       refetch();
     } catch (err) {
-      const apiErr = err as { data?: { message?: string } };
-      setError(apiErr?.data?.message || "Gagal menyimpan portofolio.");
+      const msg = getApiErrorMessage(err, "Gagal menyimpan portofolio. Silakan coba lagi.");
+      setError(msg);
+      notify.error(msg);
     }
   };
 
@@ -214,11 +252,14 @@ export function AlumniProfilePanel({ isAlumni, canBePublic }: Props) {
     setError(null);
     try {
       await deletePortfolio(id).unwrap();
-      setNotice("Portofolio dihapus.");
+      const successMsg = "Portofolio berhasil dihapus.";
+      setNotice(successMsg);
+      notify.success(successMsg);
       refetch();
     } catch (err) {
-      const apiErr = err as { data?: { message?: string } };
-      setError(apiErr?.data?.message || "Gagal menghapus portofolio.");
+      const msg = getApiErrorMessage(err, "Gagal menghapus portofolio. Silakan coba lagi.");
+      setError(msg);
+      notify.error(msg);
     }
   };
 
@@ -226,10 +267,8 @@ export function AlumniProfilePanel({ isAlumni, canBePublic }: Props) {
     <div className="space-y-5">
       {(error || notice) && (
         <div
-          className={`rounded-lg px-4 py-3 text-sm ${
-            error
-              ? "bg-red-50 text-[#DC2626] dark:bg-red-950/40"
-              : "bg-[#159B79]/10 text-[#118265]"
+          className={`rounded border border-[var(--border-subtle)] bg-slate-50 px-4 py-3 text-sm dark:bg-slate-900/50 ${
+            error ? "text-[#DC2626]" : "text-[#118265]"
           }`}
         >
           {error || notice}
@@ -237,8 +276,8 @@ export function AlumniProfilePanel({ isAlumni, canBePublic }: Props) {
       )}
 
       {!canBePublic && (
-        <div className="flex items-start gap-2 rounded-lg bg-amber-50 p-3 text-xs text-[#92400E] dark:bg-amber-950/30">
-          <LockKeyhole className="mt-0.5 h-4 w-4 shrink-0" />
+        <div className="flex items-start gap-2 rounded border border-[var(--border-subtle)] bg-slate-50 p-3 text-xs text-[var(--text-secondary)] dark:bg-slate-900/50">
+          <LockKeyhole className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
           Direktori publik hanya untuk alumni atau pengguna berusia minimal 18 tahun. Akun siswa aktif tidak dapat mempublikasikan profil.
         </div>
       )}
@@ -301,7 +340,7 @@ export function AlumniProfilePanel({ isAlumni, canBePublic }: Props) {
                     rows={3}
                     value={form.bio}
                     onChange={(e) => setForm({ ...form, bio: e.target.value })}
-                    className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm"
+                    className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm"
                   />
                 </div>
                 <div>
@@ -345,7 +384,7 @@ export function AlumniProfilePanel({ isAlumni, canBePublic }: Props) {
         </div>
 
         <div className="space-y-4 lg:col-span-5">
-          <Card className={profile?.is_public_profile ? "border-[#159B79]/50" : "border-[#FF9418]/50"}>
+          <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 {profile?.is_public_profile ? (
@@ -357,7 +396,7 @@ export function AlumniProfilePanel({ isAlumni, canBePublic }: Props) {
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-3 text-sm">
-              <div className="space-y-2 rounded-lg bg-slate-50 p-3 text-xs dark:bg-slate-800/50">
+              <div className="space-y-2 rounded border border-[var(--border-subtle)] bg-slate-50 p-3 text-xs dark:bg-slate-900/50">
                 <div className="flex items-center justify-between">
                   <span className="text-[var(--text-secondary)]">Eligible (alumni / usia ≥18)</span>
                   <Badge variant={profile?.eligible_for_public ? "success" : "danger"}>
@@ -429,7 +468,7 @@ export function AlumniProfilePanel({ isAlumni, canBePublic }: Props) {
         </CardHeader>
         <CardContent className="space-y-3">
           {portfolioOpen && (
-            <form onSubmit={handlePortfolioSubmit} className="space-y-3 rounded-xl border border-[#1688D4]/40 bg-slate-50 p-4 dark:bg-slate-800/40">
+            <form onSubmit={handlePortfolioSubmit} className="space-y-3 rounded border border-[var(--border-subtle)] bg-slate-50 p-4 dark:bg-slate-900/50">
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-semibold">Judul Proyek</label>
@@ -440,7 +479,7 @@ export function AlumniProfilePanel({ isAlumni, canBePublic }: Props) {
                   <select
                     value={portfolio.category}
                     onChange={(e) => setPortfolio({ ...portfolio, category: e.target.value })}
-                    className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
+                    className="h-10 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
                   >
                     <option value="project">Proyek</option>
                     <option value="design">Desain</option>
@@ -456,7 +495,7 @@ export function AlumniProfilePanel({ isAlumni, canBePublic }: Props) {
                   rows={2}
                   value={portfolio.summary}
                   onChange={(e) => setPortfolio({ ...portfolio, summary: e.target.value })}
-                  className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2 text-sm"
+                  className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2 text-sm"
                 />
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
@@ -504,7 +543,7 @@ export function AlumniProfilePanel({ isAlumni, canBePublic }: Props) {
             <p className="text-sm text-[var(--text-muted)]">Belum ada portofolio. Tambahkan proyek, desain, atau produk AI Anda.</p>
           )}
           {(portfoliosRes?.data ?? []).map((item) => (
-            <div key={item.id} className="rounded-xl border border-[var(--border-subtle)] p-4">
+            <div key={item.id} className="rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <div className="flex items-center gap-2">
@@ -515,7 +554,7 @@ export function AlumniProfilePanel({ isAlumni, canBePublic }: Props) {
                   <p className="mt-1 text-xs text-[var(--text-secondary)]">{item.summary}</p>
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {item.tech_stack.map((tech) => (
-                      <span key={tech} className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] dark:bg-slate-800">{tech}</span>
+                      <span key={tech} className="rounded-sm bg-slate-100 px-1.5 py-0.5 text-[10px] dark:bg-slate-800">{tech}</span>
                     ))}
                   </div>
                 </div>

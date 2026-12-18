@@ -25,6 +25,8 @@ import {
 import { useAppSelector } from "@/store";
 import type { AiChatResponse, AiSource } from "@/lib/types";
 import { formatShortDate } from "@/lib/utils";
+import { getApiErrorMessage } from "@/lib/api-error";
+import { notify } from "@/lib/notify";
 
 interface Message {
   role: "user" | "assistant";
@@ -82,7 +84,11 @@ export default function AiAssistantPage() {
       });
       if (!response.ok) {
         const payload = await response.json().catch(() => null);
-        throw new Error(payload?.message || `Permintaan gagal (${response.status})`);
+        const friendly = getApiErrorMessage(
+          { status: response.status, data: payload },
+          "Gagal menghubungi GEN-Bot. Silakan coba lagi.",
+        );
+        throw new Error(friendly);
       }
       const reader = response.body?.getReader();
       const decoder = new TextDecoder();
@@ -140,7 +146,9 @@ export default function AiAssistantPage() {
         if (buffer.trim()) handleEvent(buffer);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal menghubungi GEN-Bot.");
+      const msg = getApiErrorMessage(err, "Gagal menghubungi GEN-Bot. Silakan coba beberapa saat lagi.");
+      setError(msg);
+      notify.error(msg);
       setMessages((prev) => prev.slice(0, -1));
     } finally {
       setBusy(false);
@@ -160,7 +168,7 @@ export default function AiAssistantPage() {
       />
 
       {error && (
-        <div className="rounded-lg bg-red-50 px-4 py-3 text-sm text-[#DC2626] dark:bg-red-950/40">
+        <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-3 text-sm text-[#DC2626]">
           {error}
         </div>
       )}
@@ -169,8 +177,10 @@ export default function AiAssistantPage() {
         <button
           type="button"
           onClick={() => setTab("chat")}
-          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold cursor-pointer ${
-            tab === "chat" ? "bg-[#0B2857] text-white" : "bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-slate-100"
+          className={`inline-flex items-center gap-2 rounded border px-4 py-2 text-xs font-semibold cursor-pointer ${
+            tab === "chat"
+              ? "border-[#0B2857] bg-[#0B2857] text-white"
+              : "border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-slate-100 dark:hover:bg-slate-800"
           }`}
         >
           <Bot className="h-4 w-4" /> GEN-Bot Chat
@@ -179,8 +189,10 @@ export default function AiAssistantPage() {
           <button
             type="button"
             onClick={() => setTab("grader")}
-            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold cursor-pointer ${
-              tab === "grader" ? "bg-[#0B2857] text-white" : "bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-slate-100"
+            className={`inline-flex items-center gap-2 rounded border px-4 py-2 text-xs font-semibold cursor-pointer ${
+              tab === "grader"
+                ? "border-[#0B2857] bg-[#0B2857] text-white"
+                : "border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-slate-100 dark:hover:bg-slate-800"
             }`}
           >
             <Sparkles className="h-4 w-4" /> Penilaian Esai AI (Mentor)
@@ -200,7 +212,7 @@ export default function AiAssistantPage() {
                 <select
                   value={courseId}
                   onChange={(e) => setCourseId(e.target.value)}
-                  className="h-9 max-w-[260px] rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 text-xs"
+                  className="h-9 max-w-[260px] rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 text-xs"
                 >
                   <option value="">Semua kursus saya</option>
                   {(coursesRes?.data ?? []).map((c) => (
@@ -213,15 +225,15 @@ export default function AiAssistantPage() {
               </div>
             </CardHeader>
             <CardContent>
-              <div className="h-[420px] space-y-4 overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-slate-50 p-4 dark:bg-slate-900/40">
+              <div className="h-[420px] space-y-4 overflow-y-auto rounded border border-[var(--border-subtle)] bg-slate-50 p-4 dark:bg-slate-900/40">
                 {messages.map((message, idx) => (
                   <div
                     key={idx}
                     className={`flex gap-3 ${message.role === "user" ? "flex-row-reverse" : ""}`}
                   >
                     <div
-                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white ${
-                        message.role === "user" ? "bg-[#7546B8]" : "bg-[#1688D4]"
+                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded text-white ${
+                        message.role === "user" ? "bg-[#0B2857]" : "bg-[#1688D4]"
                       }`}
                     >
                       {message.role === "user" ? (
@@ -231,10 +243,10 @@ export default function AiAssistantPage() {
                       )}
                     </div>
                     <div
-                      className={`max-w-[80%] rounded-xl px-4 py-2.5 text-sm whitespace-pre-wrap ${
+                      className={`max-w-[80%] rounded border px-4 py-2.5 text-sm whitespace-pre-wrap ${
                         message.role === "user"
-                          ? "bg-[#7546B8] text-white"
-                          : "bg-[var(--bg-card)] text-[var(--text-secondary)] shadow-sm"
+                          ? "border-[#0B2857] bg-[#0B2857] text-white"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)]"
                       }`}
                     >
                       {message.content || (busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null)}
@@ -283,7 +295,7 @@ export default function AiAssistantPage() {
                     }
                   }}
                   placeholder="Tanyakan materi kursus, misal: jelaskan perbedaan AI prediktif dan generatif..."
-                  className="h-11 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 text-sm"
+                  className="h-10 flex-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
                   disabled={busy}
                 />
                 <Button variant="cta" onClick={send} disabled={busy || !input.trim()}>
@@ -303,23 +315,23 @@ export default function AiAssistantPage() {
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-2 text-xs">
-              <div className="flex items-center justify-between rounded-lg bg-slate-50 p-2.5 dark:bg-slate-800/50">
+              <div className="flex items-center justify-between rounded bg-slate-50 p-2.5 dark:bg-slate-800/50">
                 <span className="text-[var(--text-secondary)]">Batas harian</span>
                 <span className="font-semibold text-[var(--text-primary)]">
                   {quota?.daily_limit_per_user ?? "-"} interaksi
                 </span>
               </div>
-              <div className="flex items-center justify-between rounded-lg bg-slate-50 p-2.5 dark:bg-slate-800/50">
+              <div className="flex items-center justify-between rounded bg-slate-50 p-2.5 dark:bg-slate-800/50">
                 <span className="text-[var(--text-secondary)]">Anggaran bulanan</span>
                 <span className="font-semibold text-[var(--text-primary)]">
                   ${quota?.monthly_budget_usd?.toFixed(2) ?? "-"}
                 </span>
               </div>
-              <div className="flex items-center justify-between rounded-lg bg-slate-50 p-2.5 dark:bg-slate-800/50">
+              <div className="flex items-center justify-between rounded bg-slate-50 p-2.5 dark:bg-slate-800/50">
                 <span className="text-[var(--text-secondary)]">Backend kuota</span>
                 <Badge variant="info">{quota?.provider ?? "-"}</Badge>
               </div>
-              <p className="rounded-lg bg-[#159B79]/8 p-2.5 leading-relaxed text-[var(--text-secondary)]">
+              <p className="rounded border border-[var(--border-subtle)] bg-slate-50 p-2.5 leading-relaxed text-[var(--text-secondary)] dark:bg-slate-800/50">
                 Nama, email, telepon, NISN, dan nama sekolah disamarkan otomatis sebelum dikirim ke penyedia AI.
               </p>
               {canReindex && (
@@ -331,8 +343,11 @@ export default function AiAssistantPage() {
                   onClick={async () => {
                     try {
                       await reindex({ course_id: courseId }).unwrap();
-                    } catch {
-                      setError("Gagal memperbarui knowledge base.");
+                      notify.success("Indeks materi kursus berhasil diperbarui.");
+                    } catch (err) {
+                      const msg = getApiErrorMessage(err, "Gagal memperbarui basis pengetahuan materi.");
+                      setError(msg);
+                      notify.error(msg);
                     }
                   }}
                 >
@@ -352,7 +367,7 @@ export default function AiAssistantPage() {
             <CardContent className="space-y-2">
               {usage.length === 0 && <p className="text-xs text-[var(--text-muted)]">Belum ada aktivitas AI.</p>}
               {usage.map((log) => (
-                <div key={log.id} className="rounded-lg border border-[var(--border-subtle)] p-2.5 text-[11px]">
+                <div key={log.id} className="rounded border border-[var(--border-subtle)] p-2.5 text-[11px]">
                   <div className="flex items-center justify-between gap-2">
                     <Badge variant={log.status === "success" ? "success" : "warning"}>{log.status}</Badge>
                     <span className="text-[var(--text-muted)]">{formatShortDate(log.created_at)}</span>

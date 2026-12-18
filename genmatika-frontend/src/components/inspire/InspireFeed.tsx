@@ -23,6 +23,8 @@ import {
   useGetQuotesQuery,
   useGetStoriesQuery,
 } from "@/store/api/baseApi";
+import { getApiErrorMessage } from "@/lib/api-error";
+import { notify } from "@/lib/notify";
 import type { Motivation } from "@/lib/types";
 import { formatShortDate } from "@/lib/utils";
 
@@ -44,50 +46,69 @@ export function InspireFeed() {
   const activeQuote = quotes[quoteIndex % Math.max(quotes.length, 1)];
 
   const handleShare = async () => {
-    if (!dailyRes?.data) return;
+    if (!dailyRes?.data) {
+      notify.warning("Kutipan harian belum tersedia untuk dibagikan.");
+      return;
+    }
     const text = dailyRes.data.share_text;
     try {
       if (navigator.share) {
         await navigator.share({ title: "Kutipan Harian GENMATIKA", text, url: dailyRes.data.share_url });
+        notify.success("Kutipan harian berhasil dibagikan.");
       } else {
         await navigator.clipboard.writeText(`${text} ${dailyRes.data.share_url}`);
-        setNotice("Teks kartu berhasil disalin ke clipboard.");
+        const msg = "Teks kartu berhasil disalin ke clipboard.";
+        setNotice(msg);
+        notify.success(msg);
       }
     } catch {
-      setNotice("Bagikan dibatalkan atau tidak didukung browser.");
+      const msg = "Bagikan dibatalkan atau tidak didukung browser.";
+      setNotice(msg);
+      notify.warning(msg);
     }
   };
 
   const handleReport = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reportTarget) return;
+    if (!reason.trim()) {
+      notify.warning("Mohon jelaskan alasan laporan sebelum mengirim.");
+      return;
+    }
     setError(null);
     try {
       await createReport({
         target_type: "motivation",
         target_id: reportTarget.id,
-        reason,
+        reason: reason.trim(),
       }).unwrap();
-      setNotice("Laporan terkirim. Moderator akan meninjaunya.");
+      const msg = "Laporan terkirim. Moderator akan meninjaunya.";
+      setNotice(msg);
+      notify.success(msg);
       setReportTarget(null);
       setReason("");
     } catch (err) {
-      const apiErr = err as { data?: { message?: string } };
-      setError(apiErr?.data?.message || "Gagal mengirim laporan.");
+      const msg = getApiErrorMessage(err, "Gagal mengirim laporan. Silakan coba lagi.");
+      setError(msg);
+      notify.error(msg);
     }
   };
 
   return (
     <div className="space-y-5">
       {(notice || error) && (
-        <div className={`rounded-lg px-4 py-3 text-sm ${error ? "bg-red-50 text-[#DC2626] dark:bg-red-950/40" : "bg-[#159B79]/10 text-[#118265]"}`}>
+        <div
+          className={`rounded border border-[var(--border-subtle)] bg-slate-50 px-4 py-3 text-sm dark:bg-slate-900/50 ${
+            error ? "text-[#DC2626]" : "text-[#118265]"
+          }`}
+        >
           {error || notice}
         </div>
       )}
 
       <div className="grid gap-5 lg:grid-cols-12">
         <div className="lg:col-span-5">
-          <Card className="h-full border-[#FF9418]/40 bg-gradient-to-br from-[#0B2857] to-[#123A73] text-white">
+          <Card className="h-full border-[var(--border-subtle)] bg-[#0B2857] text-white">
             <CardContent className="flex h-full flex-col justify-between gap-5 p-6">
               <div>
                 <div className="flex items-center justify-between">
@@ -122,7 +143,7 @@ export function InspireFeed() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <Sparkles className="h-4 w-4 text-[#1688D4]" />
-              Carousel Kutipan Motivasi
+                Carousel Kutipan Motivasi
               </CardTitle>
               <div className="flex items-center gap-1">
                 <Button variant="outline" size="icon" onClick={() => setQuoteIndex((i) => Math.max(0, i - 1))} aria-label="Sebelumnya">
@@ -138,7 +159,7 @@ export function InspireFeed() {
             </CardHeader>
             <CardContent>
               {activeQuote ? (
-                <div className="rounded-xl border border-[var(--border-subtle)] p-5">
+                <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
                   <Badge variant="info">{activeQuote.theme_category}</Badge>
                   <p className="mt-3 text-base font-medium leading-relaxed text-[var(--text-primary)]">
                     “{activeQuote.content}”
@@ -163,7 +184,7 @@ export function InspireFeed() {
         </CardHeader>
         <CardContent className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {stories.map((story) => (
-            <div key={story.id} className="flex flex-col rounded-xl border border-[var(--border-subtle)] p-4">
+            <div key={story.id} className="flex flex-col rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
               <div className="flex items-start justify-between gap-2">
                 <h3 className="text-sm font-semibold text-[var(--text-primary)]">{story.title}</h3>
                 <Badge variant="purple">{story.theme_category}</Badge>
@@ -190,7 +211,7 @@ export function InspireFeed() {
                 </Button>
               </div>
               {playingId === story.id && story.youtube_video_id && (
-                <div className="mt-3 aspect-video overflow-hidden rounded-lg">
+                <div className="mt-3 aspect-video overflow-hidden rounded">
                   <iframe
                     className="h-full w-full"
                     src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(story.youtube_video_id ?? "")}`}
@@ -206,7 +227,7 @@ export function InspireFeed() {
       </Card>
 
       {reportTarget && (
-        <Card className="border-[#DC2626]/40">
+        <Card className="border-[var(--border-subtle)]">
           <CardHeader>
             <CardTitle>Laporkan Konten — {reportTarget.title || "Kutipan"}</CardTitle>
             <Button variant="ghost" size="sm" onClick={() => setReportTarget(null)}>Tutup</Button>

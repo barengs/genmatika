@@ -59,10 +59,10 @@ export default function CareerModulePage() {
             key={item.key}
             type="button"
             onClick={() => setTab(item.key)}
-            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold cursor-pointer ${
+            className={`inline-flex items-center gap-2 rounded px-4 py-2 text-xs font-semibold cursor-pointer transition-colors ${
               tab === item.key
                 ? "bg-[#0B2857] text-white"
-                : "bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-slate-100"
+                : "border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-slate-100 dark:hover:bg-slate-800/60"
             }`}
           >
             <item.icon className="h-4 w-4" /> {item.label}

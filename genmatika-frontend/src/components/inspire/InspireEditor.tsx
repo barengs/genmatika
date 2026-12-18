@@ -28,6 +28,8 @@ import {
   useResolveReportMutation,
   useUpdateChallengeMutation,
 } from "@/store/api/baseApi";
+import { getApiErrorMessage } from "@/lib/api-error";
+import { notify } from "@/lib/notify";
 import { formatShortDate } from "@/lib/utils";
 
 type Section = "quotes" | "stories" | "challenges" | "reports";
@@ -71,57 +73,86 @@ export function InspireEditor() {
 
   const handleQuote = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!quote.content.trim()) {
+      notify.warning("Isi kutipan wajib diisi sebelum disimpan.");
+      return;
+    }
     try {
       await createQuote({
-        content: quote.content,
-        author_name: quote.author_name || undefined,
-        theme_category: quote.theme_category || undefined,
+        content: quote.content.trim(),
+        author_name: quote.author_name.trim() || undefined,
+        theme_category: quote.theme_category.trim() || undefined,
         is_featured: quote.is_featured,
         status: quote.status,
       }).unwrap();
       setQuote({ content: "", author_name: "", theme_category: "motivasi", is_featured: false, status: "published" });
-      flash("Kutipan berhasil dibuat.", false);
+      const msg = "Kutipan berhasil dibuat.";
+      flash(msg, false);
+      notify.success(msg);
     } catch (err) {
-      const apiErr = err as { data?: { message?: string } };
-      flash(apiErr?.data?.message || "Gagal membuat kutipan.", true);
+      const msg = getApiErrorMessage(err, "Gagal membuat kutipan. Silakan coba lagi.");
+      flash(msg, true);
+      notify.error(msg);
     }
   };
 
   const handleStory = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!story.title.trim() || !story.content.trim()) {
+      notify.warning("Judul dan isi kisah wajib diisi sebelum disimpan.");
+      return;
+    }
     try {
       await createStory({
-        title: story.title,
-        content: story.content,
-        author_name: story.author_name || undefined,
-        theme_category: story.theme_category || undefined,
-        video_embed_url: story.video_embed_url || undefined,
+        title: story.title.trim(),
+        content: story.content.trim(),
+        author_name: story.author_name.trim() || undefined,
+        theme_category: story.theme_category.trim() || undefined,
+        video_embed_url: story.video_embed_url.trim() || undefined,
         status: story.status,
       }).unwrap();
       setStory({ title: "", content: "", author_name: "", theme_category: "kisah_sukses", video_embed_url: "", status: "published" });
-      flash("Kisah sukses berhasil dibuat.", false);
+      const msg = "Kisah sukses berhasil dibuat.";
+      flash(msg, false);
+      notify.success(msg);
     } catch (err) {
-      const apiErr = err as { data?: { message?: string } };
-      flash(apiErr?.data?.message || "Gagal membuat kisah. Periksa tautan YouTube.", true);
+      const msg = getApiErrorMessage(err, "Gagal membuat kisah sukses. Periksa kembali isian atau tautan YouTube Anda.");
+      flash(msg, true);
+      notify.error(msg);
     }
   };
 
   const handleChallenge = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!challenge.title.trim() || !challenge.description.trim()) {
+      notify.warning("Judul dan deskripsi tantangan wajib diisi.");
+      return;
+    }
+    if (challenge.start_date && challenge.end_date && new Date(challenge.end_date) < new Date(challenge.start_date)) {
+      notify.warning("Tanggal selesai tidak boleh lebih awal dari tanggal mulai.");
+      return;
+    }
+    if (!Number.isFinite(Number(challenge.points_reward)) || Number(challenge.points_reward) < 1) {
+      notify.warning("Poin hadiah tantangan minimal 1.");
+      return;
+    }
     try {
       await createChallenge({
-        title: challenge.title,
-        description: challenge.description,
+        title: challenge.title.trim(),
+        description: challenge.description.trim(),
         start_date: challenge.start_date ? new Date(challenge.start_date).toISOString() : undefined,
         end_date: challenge.end_date ? new Date(challenge.end_date).toISOString() : undefined,
         points_reward: Number(challenge.points_reward),
         status: challenge.status,
       }).unwrap();
       setChallenge({ title: "", description: "", start_date: "", end_date: "", points_reward: 25, status: "active" });
-      flash("Tantangan berhasil dibuat.", false);
+      const msg = "Tantangan berhasil dibuat.";
+      flash(msg, false);
+      notify.success(msg);
     } catch (err) {
-      const apiErr = err as { data?: { message?: string } };
-      flash(apiErr?.data?.message || "Gagal membuat tantangan.", true);
+      const msg = getApiErrorMessage(err, "Gagal membuat tantangan. Silakan coba lagi.");
+      flash(msg, true);
+      notify.error(msg);
     }
   };
 
@@ -135,22 +166,30 @@ export function InspireEditor() {
           take_down: takeDown[id] || false,
         },
       }).unwrap();
-      flash(`Laporan ditandai ${status}.`, false);
+      const label = status === "dismissed" ? "ditolak" : "diselesaikan";
+      const msg = `Laporan berhasil ${label}.`;
+      flash(msg, false);
+      notify.success(msg);
     } catch (err) {
-      const apiErr = err as { data?: { message?: string } };
-      flash(apiErr?.data?.message || "Gagal memperbarui laporan.", true);
+      const msg = getApiErrorMessage(err, "Gagal memperbarui laporan. Silakan coba lagi.");
+      flash(msg, true);
+      notify.error(msg);
     }
   };
 
   return (
     <div className="space-y-5">
       {(notice || error) && (
-        <div className={`rounded-lg px-4 py-3 text-sm ${error ? "bg-red-50 text-[#DC2626] dark:bg-red-950/40" : "bg-[#159B79]/10 text-[#118265]"}`}>
+        <div
+          className={`rounded border border-[var(--border-subtle)] bg-slate-50 px-4 py-3 text-sm dark:bg-slate-900/50 ${
+            error ? "text-[#DC2626]" : "text-[#118265]"
+          }`}
+        >
           {error || notice}
         </div>
       )}
 
-      <Card className="border-[#7546B8]/40">
+      <Card className="border-[var(--border-subtle)]">
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-sm">
             <Sparkles className="h-4 w-4 text-[#7546B8]" /> AI Content Assistant
@@ -164,13 +203,13 @@ export function InspireEditor() {
               value={aiSource}
               onChange={(e) => setAiSource(e.target.value)}
               placeholder="Teks sumber (berita, materi, atau ide konten)..."
-              className="md:col-span-3 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm"
+              className="md:col-span-3 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm"
             />
             <div className="flex flex-col gap-2">
               <select
                 value={aiKind}
                 onChange={(e) => setAiKind(e.target.value)}
-                className="h-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 text-xs"
+                className="h-9 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 text-xs"
               >
                 <option value="summarize">Ringkas</option>
                 <option value="idea">Ide Konten</option>
@@ -178,16 +217,23 @@ export function InspireEditor() {
               <Button
                 variant="electric"
                 size="sm"
-                disabled={assisting || !aiSource.trim()}
+                disabled={assisting}
                 onClick={async () => {
+                  if (!aiSource.trim()) {
+                    notify.warning("Masukkan teks sumber terlebih dahulu agar AI dapat membantu menyusun draf.");
+                    return;
+                  }
                   setError(null);
                   try {
-                    const res = await assistContent({ kind: aiKind, source_text: aiSource }).unwrap();
+                    const res = await assistContent({ kind: aiKind, source_text: aiSource.trim() }).unwrap();
                     setAiOutput(res.data.output);
-                    setNotice("Draf AI siap ditinjau dan disunting sebelum publish.");
+                    const msg = "Draf AI siap ditinjau dan disunting sebelum publish.";
+                    setNotice(msg);
+                    notify.success(msg);
                   } catch (err) {
-                    const apiErr = err as { data?: { message?: string } };
-                    setError(apiErr?.data?.message || "Gagal membuat draf konten.");
+                    const msg = getApiErrorMessage(err, "Gagal membuat draf konten AI. Silakan coba lagi.");
+                    setError(msg);
+                    notify.error(msg);
                   }
                 }}
               >
@@ -197,7 +243,7 @@ export function InspireEditor() {
             </div>
           </div>
           {aiOutput && (
-            <div className="rounded-lg bg-[#7546B8]/8 p-3 text-xs leading-relaxed text-[var(--text-secondary)]">
+            <div className="rounded border border-[var(--border-subtle)] bg-slate-50 p-3 text-xs leading-relaxed text-[var(--text-secondary)] dark:bg-slate-900/50">
               {aiOutput}
             </div>
           )}
@@ -215,8 +261,8 @@ export function InspireEditor() {
             key={item.key}
             type="button"
             onClick={() => setSection(item.key)}
-            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold cursor-pointer ${
-              section === item.key ? "bg-[#0B2857] text-white" : "bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-slate-100"
+            className={`inline-flex items-center gap-2 rounded px-4 py-2 text-xs font-semibold cursor-pointer ${
+              section === item.key ? "bg-[#0B2857] text-white" : "border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-slate-50 dark:hover:bg-slate-800"
             }`}
           >
             <item.icon className="h-4 w-4" /> {item.label}
@@ -235,7 +281,7 @@ export function InspireEditor() {
           <CardContent className="space-y-3">
             {(reportsRes?.data ?? []).length === 0 && <p className="text-sm text-[var(--text-muted)]">Antrean laporan kosong.</p>}
             {reportsRes?.data?.map((report) => (
-              <div key={report.id} className="rounded-xl border border-[var(--border-subtle)] p-4">
+              <div key={report.id} className="rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <div className="flex items-center gap-2">
@@ -249,7 +295,7 @@ export function InspireEditor() {
                   <span className="text-[11px] text-[var(--text-muted)]">{formatShortDate(report.created_at)}</span>
                 </div>
                 {report.resolution_note && (
-                  <p className="mt-2 rounded bg-[#159B79]/8 p-2 text-xs text-[var(--text-secondary)]">
+                  <p className="mt-2 rounded border border-[var(--border-subtle)] bg-slate-50 p-2 text-xs text-[var(--text-secondary)] dark:bg-slate-900/50">
                     <span className="font-semibold text-[#159B79]">{report.resolver_name || "Moderator"}:</span> {report.resolution_note}
                   </p>
                 )}
@@ -294,7 +340,7 @@ export function InspireEditor() {
               <form onSubmit={handleQuote} className="space-y-3">
                 <div>
                   <label className="mb-1 block text-xs font-semibold">Isi Kutipan</label>
-                  <textarea rows={4} value={quote.content} onChange={(e) => setQuote({ ...quote, content: e.target.value })} className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm" required />
+                  <textarea rows={4} value={quote.content} onChange={(e) => setQuote({ ...quote, content: e.target.value })} className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm" required />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
@@ -303,7 +349,7 @@ export function InspireEditor() {
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-semibold">Status</label>
-                    <select value={quote.status} onChange={(e) => setQuote({ ...quote, status: e.target.value })} className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm">
+                    <select value={quote.status} onChange={(e) => setQuote({ ...quote, status: e.target.value })} className="h-10 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm">
                       <option value="published">Published</option>
                       <option value="draft">Draft</option>
                     </select>
@@ -324,7 +370,7 @@ export function InspireEditor() {
             <CardHeader><CardTitle>Kutipan Terpublikasi</CardTitle></CardHeader>
             <CardContent className="space-y-2">
               {(quotesRes?.data ?? []).map((q) => (
-                <div key={q.id} className="rounded-lg border border-[var(--border-subtle)] p-3">
+                <div key={q.id} className="rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3">
                   <p className="text-sm text-[var(--text-primary)]">“{q.content}”</p>
                   <div className="mt-1.5 flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
                     <Badge variant="outline">{q.theme_category}</Badge>
@@ -350,7 +396,7 @@ export function InspireEditor() {
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold">Cerita</label>
-                  <textarea rows={5} value={story.content} onChange={(e) => setStory({ ...story, content: e.target.value })} className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm" required />
+                  <textarea rows={5} value={story.content} onChange={(e) => setStory({ ...story, content: e.target.value })} className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm" required />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <Input value={story.author_name} onChange={(e) => setStory({ ...story, author_name: e.target.value })} placeholder="Penulis" />
@@ -360,7 +406,7 @@ export function InspireEditor() {
                   <label className="mb-1 block text-xs font-semibold">Tautan YouTube</label>
                   <Input value={story.video_embed_url} onChange={(e) => setStory({ ...story, video_embed_url: e.target.value })} placeholder="https://youtu.be/..." />
                 </div>
-                <select value={story.status} onChange={(e) => setStory({ ...story, status: e.target.value })} className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm">
+                <select value={story.status} onChange={(e) => setStory({ ...story, status: e.target.value })} className="h-10 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm">
                   <option value="published">Published</option>
                   <option value="draft">Draft</option>
                 </select>
@@ -374,7 +420,7 @@ export function InspireEditor() {
             <CardHeader><CardTitle>Kisah Terpublikasi</CardTitle></CardHeader>
             <CardContent className="space-y-2">
               {(storiesRes?.data ?? []).map((s) => (
-                <div key={s.id} className="rounded-lg border border-[var(--border-subtle)] p-3">
+                <div key={s.id} className="rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-semibold">{s.title}</span>
                     {s.youtube_video_id && <Badge variant="danger">YouTube: {s.youtube_video_id}</Badge>}
@@ -399,7 +445,7 @@ export function InspireEditor() {
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold">Deskripsi</label>
-                  <textarea rows={3} value={challenge.description} onChange={(e) => setChallenge({ ...challenge, description: e.target.value })} className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm" required />
+                  <textarea rows={3} value={challenge.description} onChange={(e) => setChallenge({ ...challenge, description: e.target.value })} className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm" required />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
@@ -418,7 +464,7 @@ export function InspireEditor() {
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-semibold">Status</label>
-                    <select value={challenge.status} onChange={(e) => setChallenge({ ...challenge, status: e.target.value })} className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm">
+                    <select value={challenge.status} onChange={(e) => setChallenge({ ...challenge, status: e.target.value })} className="h-10 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm">
                       <option value="active">Active</option>
                       <option value="draft">Draft</option>
                     </select>
@@ -434,7 +480,7 @@ export function InspireEditor() {
             <CardHeader><CardTitle>Daftar Tantangan</CardTitle></CardHeader>
             <CardContent className="space-y-2">
               {(challengesRes?.data ?? []).map((c) => (
-                <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] p-3">
+                <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3">
                   <div>
                     <span className="text-sm font-semibold">{c.title}</span>
                     <p className="mt-0.5 text-xs text-[var(--text-muted)]">{c.description}</p>
@@ -446,12 +492,16 @@ export function InspireEditor() {
                       onChange={async (e) => {
                         try {
                           await updateChallenge({ id: c.id, body: { status: e.target.value } }).unwrap();
-                          flash(`Status tantangan diperbarui.`, false);
+                          const msg = "Status tantangan berhasil diperbarui.";
+                          flash(msg, false);
+                          notify.success(msg);
                         } catch (err) {
-                          flash("Gagal memperbarui status tantangan.", true);
+                          const msg = getApiErrorMessage(err, "Gagal memperbarui status tantangan. Silakan coba lagi.");
+                          flash(msg, true);
+                          notify.error(msg);
                         }
                       }}
-                      className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 text-xs"
+                      className="h-8 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 text-xs"
                     >
                       <option value="active">Active</option>
                       <option value="completed">Completed</option>

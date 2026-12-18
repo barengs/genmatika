@@ -14,6 +14,8 @@ import {
   useUpsertCareerReferenceMutation,
 } from "@/store/api/baseApi";
 import type { CareerResult } from "@/lib/types";
+import { getApiErrorMessage } from "@/lib/api-error";
+import { notify } from "@/lib/notify";
 import { formatShortDate } from "@/lib/utils";
 
 export function CareerAdvisorPanel() {
@@ -46,7 +48,9 @@ export function CareerAdvisorPanel() {
 
   const handleReview = async (result: CareerResult) => {
     if (notes.trim().length < 10) {
-      setError("Catatan tinjauan minimal 10 karakter.");
+      const warnMsg = "Catatan tinjauan minimal 10 karakter.";
+      setError(warnMsg);
+      notify.warning(warnMsg);
       return;
     }
     setError(null);
@@ -55,16 +59,24 @@ export function CareerAdvisorPanel() {
         id: result.id,
         body: { advisor_notes: notes, review_status: "reviewed" },
       }).unwrap();
+      notify.success("Tinjauan hasil asesmen berhasil disimpan.");
       setNotes("");
       setSelectedId(null);
     } catch (err) {
-      const apiErr = err as { data?: { message?: string } };
-      setError(apiErr?.data?.message || "Gagal menyimpan tinjauan.");
+      const msg = getApiErrorMessage(err, "Gagal menyimpan tinjauan hasil asesmen. Silakan coba lagi.");
+      setError(msg);
+      notify.error(msg);
     }
   };
 
   const handleReference = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!refTitle.trim() || !refDescription.trim() || !refCitation.trim()) {
+      const warnMsg = "Judul, deskripsi, dan sumber rujukan wajib diisi.";
+      setError(warnMsg);
+      notify.warning(warnMsg);
+      return;
+    }
     setError(null);
     try {
       await upsertRef({
@@ -75,21 +87,25 @@ export function CareerAdvisorPanel() {
         dimension_codes: refCodes.split(",").map((s) => s.trim().toUpperCase()).filter(Boolean),
         source_citation: refCitation,
       }).unwrap();
+      notify.success("Rujukan karier berhasil disimpan.");
       setRefTitle("");
       setRefDescription("");
       setRefSkills("");
       setRefCodes("");
       setRefCitation("");
     } catch (err) {
-      const apiErr = err as { data?: { message?: string } };
-      setError(apiErr?.data?.message || "Gagal menyimpan rujukan.");
+      const msg = getApiErrorMessage(err, "Gagal menyimpan rujukan karier. Silakan coba lagi.");
+      setError(msg);
+      notify.error(msg);
     }
   };
 
   return (
     <div className="space-y-5">
       {error && (
-        <div className="rounded-lg bg-red-50 px-4 py-3 text-sm text-[#DC2626] dark:bg-red-950/40">{error}</div>
+        <div className="rounded border border-[var(--border-subtle)] bg-slate-50 px-4 py-3 text-sm text-[#DC2626] dark:bg-slate-900/50">
+          {error}
+        </div>
       )}
 
       <div className="grid gap-5 lg:grid-cols-12">
@@ -112,7 +128,7 @@ export function CareerAdvisorPanel() {
                 <select
                   value={reviewStatus}
                   onChange={(e) => setReviewStatus(e.target.value)}
-                  className="h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
+                  className="h-10 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
                 >
                   <option value="pending">Menunggu Tinjauan</option>
                   <option value="reviewed">Sudah Ditinjau</option>
@@ -125,7 +141,7 @@ export function CareerAdvisorPanel() {
                 </div>
               )}
               {results.map((item) => (
-                <div key={item.id} className="rounded-lg border border-[var(--border-subtle)] p-3.5">
+                <div key={item.id} className="rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
                       <div className="flex items-center gap-2">
@@ -147,13 +163,13 @@ export function CareerAdvisorPanel() {
                   </p>
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {item.dimension_scores.slice(0, 4).map((d) => (
-                      <span key={d.dimension_code} className="rounded bg-[#1688D4]/10 px-2 py-0.5 text-[10px] text-[#1688D4]">
+                      <span key={d.dimension_code} className="rounded-sm bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-[#1688D4] dark:bg-slate-800">
                         {d.dimension_code}: {Math.round(d.percentage)}%
                       </span>
                     ))}
                   </div>
                   {item.advisor_notes && (
-                    <p className="mt-2 rounded bg-[#159B79]/8 p-2 text-xs text-[var(--text-secondary)]">
+                    <p className="mt-2 rounded border border-[var(--border-subtle)] bg-slate-50 p-2 text-xs text-[var(--text-secondary)] dark:bg-slate-900/50">
                       <span className="font-semibold text-[#159B79]">Catatan:</span> {item.advisor_notes}
                     </p>
                   )}
@@ -183,7 +199,7 @@ export function CareerAdvisorPanel() {
           </Card>
 
           {selected && (
-            <Card className="border-[#1688D4]/40">
+            <Card>
               <CardHeader>
                 <CardTitle>Tinjauan — {selected.student_name}</CardTitle>
                 <Button variant="ghost" size="sm" onClick={() => setSelectedId(null)}>Tutup</Button>
@@ -197,7 +213,7 @@ export function CareerAdvisorPanel() {
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                     placeholder="Berikan interpretasi, kekuatan, dan saran pengembangan..."
-                    className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 text-sm"
+                    className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 text-sm"
                   />
                 </div>
                 <div className="flex justify-end gap-2">
@@ -234,7 +250,7 @@ export function CareerAdvisorPanel() {
                     <select
                       value={refType}
                       onChange={(e) => setRefType(e.target.value)}
-                      className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 text-sm"
+                      className="h-10 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 text-sm"
                     >
                       <option value="career_field">Bidang Karier</option>
                       <option value="major">Jurusan</option>
@@ -253,7 +269,7 @@ export function CareerAdvisorPanel() {
                     rows={2}
                     value={refDescription}
                     onChange={(e) => setRefDescription(e.target.value)}
-                    className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2 text-sm"
+                    className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2 text-sm"
                     required
                   />
                 </div>
@@ -278,7 +294,7 @@ export function CareerAdvisorPanel() {
               </form>
               <div className="mt-4 space-y-2 border-t border-[var(--border-subtle)] pt-3">
                 {(refsRes?.data ?? []).slice(0, 6).map((ref) => (
-                  <div key={ref.id} className="rounded-lg bg-slate-50 p-2.5 text-xs dark:bg-slate-800/50">
+                  <div key={ref.id} className="rounded border border-[var(--border-subtle)] bg-slate-50 p-2.5 text-xs dark:bg-slate-900/50">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold text-[var(--text-primary)]">{ref.title}</span>
                       <Badge variant="outline">{ref.ref_type.replace("_", " ")}</Badge>

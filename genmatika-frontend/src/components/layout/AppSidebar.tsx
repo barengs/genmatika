@@ -71,7 +71,7 @@ function SidebarContent({ collapsed, onNavigate }: { collapsed: boolean; onNavig
           onClick={onNavigate}
           className="flex items-center gap-2.5 overflow-hidden"
         >
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white p-1 shadow-xs">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-white p-1">
             <img
               src="/images/logo-genmatika.png"
               alt="Logo GENMATIKA"
@@ -95,7 +95,7 @@ function SidebarContent({ collapsed, onNavigate }: { collapsed: boolean; onNavig
           <button
             type="button"
             onClick={onNavigate}
-            className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white lg:hidden"
+            className="rounded p-1.5 text-slate-300 hover:bg-white/10 hover:text-white lg:hidden"
             aria-label="Tutup navigasi"
           >
             <X className="h-5 w-5" />
@@ -121,9 +121,9 @@ function SidebarContent({ collapsed, onNavigate }: { collapsed: boolean; onNavig
                   (pathname === item.href || pathname.startsWith(`${item.href}/`));
 
                 const classes = cn(
-                  "group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all",
+                  "group flex items-center gap-3 rounded px-3 py-2.5 text-sm font-medium transition-colors",
                   active
-                    ? "bg-[#1688D4] text-white shadow-sm"
+                    ? "bg-[#1688D4] text-white"
                     : "text-slate-300 hover:bg-white/10 hover:text-white",
                   collapsed && "justify-center px-2",
                 );
@@ -173,10 +173,10 @@ function SidebarContent({ collapsed, onNavigate }: { collapsed: boolean; onNavig
         ))}
       </nav>
 
-      {/* Bottom Tagline Pill */}
+      {/* Bottom Tagline */}
       {!collapsed && (
         <div className="border-t border-white/10 p-3">
-          <div className="genmatika-gradient rounded-lg px-3 py-2 text-center text-[11px] font-medium text-white shadow-xs">
+          <div className="rounded border border-white/15 bg-white/5 px-3 py-2 text-center text-[11px] font-medium text-slate-200">
             Cakap Digital, Cerdas Ber-AI
           </div>
         </div>

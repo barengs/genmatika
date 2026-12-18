@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import type { ColumnDef } from "@tanstack/react-table";
 import {
@@ -31,6 +31,8 @@ import {
 } from "@/store/api/baseApi";
 import type { RecentActivityItem } from "@/lib/types";
 import { formatShortDate } from "@/lib/utils";
+import { notify } from "@/lib/notify";
+import { getApiErrorMessage } from "@/lib/api-error";
 
 const KPI_STYLE_MAP: Record<
   string,
@@ -70,6 +72,7 @@ export default function DashboardPage() {
     data: summaryRes,
     isLoading: summaryLoading,
     isError: summaryError,
+    error: summaryErr,
     refetch: refetchSummary,
   } = useGetDashboardSummaryQuery();
 
@@ -77,8 +80,25 @@ export default function DashboardPage() {
     data: activitiesRes,
     isLoading: activitiesLoading,
     isError: activitiesError,
+    error: activitiesErr,
     refetch: refetchActivities,
   } = useGetRecentActivitiesQuery({ page: activityPage, per_page: 5 });
+
+  useEffect(() => {
+    if (summaryError) {
+      notify.error(
+        getApiErrorMessage(summaryErr, "Gagal memuat ringkasan dashboard. Silakan coba muat ulang."),
+      );
+    }
+  }, [summaryError, summaryErr]);
+
+  useEffect(() => {
+    if (activitiesError) {
+      notify.error(
+        getApiErrorMessage(activitiesErr, "Gagal memuat aktivitas terbaru. Silakan coba muat ulang."),
+      );
+    }
+  }, [activitiesError, activitiesErr]);
 
   const summary = summaryRes?.data;
 
@@ -176,8 +196,13 @@ export default function DashboardPage() {
           ))}
         </div>
       ) : summaryError ? (
-        <div className="velzon-card flex items-center justify-between p-5 text-sm text-[#DC2626]">
-          <span>Gagal memuat ringkasan dashboard dari API Rust.</span>
+        <div className="velzon-card flex items-center justify-between rounded border border-[var(--border-subtle)] bg-slate-50 p-5 text-sm text-[#DC2626] dark:bg-slate-900/50">
+          <span>
+            {getApiErrorMessage(
+              summaryErr,
+              "Gagal memuat ringkasan dashboard. Silakan coba muat ulang.",
+            )}
+          </span>
           <Button variant="outline" size="sm" onClick={() => refetchSummary()}>
             Muat Ulang
           </Button>
@@ -211,13 +236,13 @@ export default function DashboardPage() {
           title="Tren Enrollment & Kelulusan CBT"
           subtitle="Komposisi pendaftaran course, penyelesaian modul, dan tingkat kelulusan ujian bulanan"
           action={
-            <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-slate-50 p-0.5 dark:bg-slate-800">
+            <div className="inline-flex rounded border border-[var(--border-subtle)] bg-slate-50 p-0.5 dark:bg-slate-800">
               {TREND_RANGES.map((range) => (
                 <button
                   key={range}
                   type="button"
                   onClick={() => dispatch(setTrendRange(range))}
-                  className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`rounded-sm px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
                     trendRange === range
                       ? "bg-[#0B2857] text-white"
                       : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
@@ -233,7 +258,7 @@ export default function DashboardPage() {
             <Skeleton className="h-[320px] w-full" />
           ) : (
             <>
-              <div className="mb-4 grid grid-cols-2 gap-3 rounded-xl border border-dashed border-[var(--border-subtle)] bg-slate-50/70 p-3.5 text-center sm:grid-cols-4 dark:bg-slate-900/40">
+              <div className="mb-4 grid grid-cols-2 gap-3 rounded border border-[var(--border-subtle)] bg-slate-50/70 p-3.5 text-center sm:grid-cols-4 dark:bg-slate-900/40">
                 <div>
                   <div className="text-base font-bold text-[var(--text-primary)]">1.134</div>
                   <div className="text-[11px] text-[var(--text-muted)]">Total Enrollment</div>
@@ -300,7 +325,7 @@ export default function DashboardPage() {
                   className="flex items-center justify-between gap-4 px-5 py-3.5 transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
                 >
                   <div className="flex min-w-0 items-center gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#1688D4]/10 text-[#1688D4]">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded bg-[#1688D4]/10 text-[#1688D4]">
                       <BookOpen className="h-4 w-4" />
                     </div>
                     <div className="min-w-0">
@@ -356,7 +381,7 @@ export default function DashboardPage() {
                   className="flex items-center justify-between gap-4 px-5 py-3.5 transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
                 >
                   <div className="flex min-w-0 items-center gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#0B2857]/10 text-[#0B2857] dark:bg-sky-500/15 dark:text-sky-300">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded bg-[#0B2857]/10 text-[#0B2857] dark:bg-sky-500/15 dark:text-sky-300">
                       <Building2 className="h-4 w-4" />
                     </div>
                     <div className="min-w-0">
@@ -375,7 +400,7 @@ export default function DashboardPage() {
                         {school.students_count} siswa
                       </div>
                     </div>
-                    <div className="inline-flex items-center gap-1 rounded-md bg-[#159B79]/12 px-2 py-1 text-xs font-semibold text-[#159B79]">
+                    <div className="inline-flex items-center gap-1 rounded-sm bg-[#159B79]/12 px-2 py-1 text-xs font-semibold text-[#159B79]">
                       <TrendingUp className="h-3.5 w-3.5" />
                       {school.completion_rate}%
                     </div>
@@ -406,7 +431,7 @@ export default function DashboardPage() {
             <div>
               <CardTitle>Aktivitas & Ujian Terbaru</CardTitle>
               <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                Log aktivitas lintas modul menggunakan TanStack Table v8 + RTK Query
+                Log aktivitas pembelajaran, ujian, dan sertifikasi terbaru secara real-time
               </p>
             </div>
             <Badge variant="purple">Audit Real-Time</Badge>

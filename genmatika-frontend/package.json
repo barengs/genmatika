@@ -33,6 +33,7 @@
     "react-dom": "^19.1.0",
     "react-hook-form": "^7.56.0",
     "react-redux": "^9.2.0",
+    "react-toastify": "^11.2.0",
     "tailwind-merge": "^3.3.0",
     "zod": "^3.25.0"
   },

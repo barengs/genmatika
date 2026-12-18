@@ -31,7 +31,7 @@ export function StatCard({
   const positive = deltaPercent >= 0;
 
   return (
-    <div className="velzon-card flex flex-col justify-between p-5 transition-all hover:-translate-y-0.5">
+    <div className="velzon-card flex flex-col justify-between p-5 transition-colors">
       <div className="flex items-start justify-between gap-2">
         <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
           {label}
@@ -65,7 +65,7 @@ export function StatCard({
         </div>
 
         <div className="flex flex-col items-end gap-2">
-          <div className={`flex h-10 w-10 items-center justify-center rounded-lg ${iconBgClass}`}>
+          <div className={`flex h-10 w-10 items-center justify-center rounded ${iconBgClass}`}>
             <Icon className="h-5 w-5" style={{ color: accentColor }} />
           </div>
           <KpiSparkline values={sparkline} color={accentColor} label={label} />

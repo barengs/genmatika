@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import {
@@ -26,6 +26,8 @@ import {
 } from "@/store/api/baseApi";
 import { useAppSelector } from "@/store";
 import { formatShortDate } from "@/lib/utils";
+import { notify } from "@/lib/notify";
+import { getApiErrorMessage } from "@/lib/api-error";
 
 export default function PublicArticleDetailPage() {
   const params = useParams<{ slug: string }>();
@@ -34,32 +36,68 @@ export default function PublicArticleDetailPage() {
   const [commentBody, setCommentBody] = useState("");
   const [actionHint, setActionHint] = useState<string | null>(null);
 
-  const { data, isLoading, isError } = useGetArticleBySlugQuery(slug);
+  const { data, isLoading, isError, error: articleError } = useGetArticleBySlugQuery(slug);
   const [toggleInteraction] = useToggleArticleInteractionMutation();
   const [addComment, { isLoading: isPosting }] = useAddArticleCommentMutation();
+
+  useEffect(() => {
+    if (isError) {
+      notify.error(
+        getApiErrorMessage(articleError, "Gagal memuat artikel berita. Silakan coba lagi."),
+      );
+    }
+  }, [isError, articleError]);
 
   const article = data?.data;
 
   const handleInteraction = async (type: "like" | "bookmark") => {
     if (!article) return;
     if (!isAuthenticated) {
-      setActionHint("Silakan masuk terlebih dahulu untuk menyukai atau menyimpan artikel.");
+      const msg = "Silakan masuk terlebih dahulu untuk menyukai atau menyimpan artikel.";
+      setActionHint(msg);
+      notify.warning(msg);
       return;
     }
     setActionHint(null);
-    await toggleInteraction({ articleId: article.id, interaction_type: type }).unwrap();
+    try {
+      await toggleInteraction({ articleId: article.id, interaction_type: type }).unwrap();
+      if (type === "like") {
+        notify.success(
+          article.is_liked ? "Tanda suka dibatalkan." : "Artikel berhasil disukai!",
+        );
+      } else {
+        notify.success(
+          article.is_bookmarked
+            ? "Artikel dihapus dari daftar simpanan."
+            : "Artikel berhasil disimpan!",
+        );
+      }
+    } catch (err: unknown) {
+      notify.error(getApiErrorMessage(err, "Gagal memperbarui interaksi artikel. Silakan coba lagi."));
+    }
   };
 
   const handleCommentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!article || !commentBody.trim()) return;
+    if (!article) return;
     if (!isAuthenticated) {
-      setActionHint("Silakan masuk untuk mengirim komentar.");
+      const msg = "Silakan masuk terlebih dahulu untuk mengirim komentar.";
+      setActionHint(msg);
+      notify.warning(msg);
+      return;
+    }
+    if (!commentBody.trim()) {
+      notify.warning("Mohon tulis komentar Anda terlebih dahulu.");
       return;
     }
     setActionHint(null);
-    await addComment({ articleId: article.id, body: commentBody.trim() }).unwrap();
-    setCommentBody("");
+    try {
+      await addComment({ articleId: article.id, body: commentBody.trim() }).unwrap();
+      setCommentBody("");
+      notify.success("Komentar Anda berhasil dikirim!");
+    } catch (err: unknown) {
+      notify.error(getApiErrorMessage(err, "Gagal mengirim komentar. Silakan coba lagi."));
+    }
   };
 
   return (
@@ -178,7 +216,7 @@ export default function PublicArticleDetailPage() {
                 </div>
 
                 {actionHint && (
-                  <div className="mt-3 rounded-lg bg-amber-50 px-3.5 py-2 text-xs font-medium text-amber-800">
+                  <div className="mt-3 rounded border border-[var(--border-subtle)] bg-slate-50 px-3.5 py-2 text-xs font-medium text-amber-700">
                     {actionHint}{" "}
                     <Link href="/login" className="underline">
                       Masuk di sini
@@ -204,7 +242,7 @@ export default function PublicArticleDetailPage() {
                         ? "Tulis tanggapan atau pertanyaan Anda..."
                         : "Masuk untuk menambahkan komentar..."
                     }
-                    className="flex-1 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#1688D4]"
+                    className="flex-1 rounded border border-[var(--border-subtle)] bg-white px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#1688D4]"
                   />
                   <Button type="submit" variant="electric" disabled={isPosting}>
                     {isPosting ? (
@@ -225,7 +263,7 @@ export default function PublicArticleDetailPage() {
                     article.comments.map((c) => (
                       <div
                         key={c.id}
-                        className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4"
+                        className="rounded border border-[var(--border-subtle)] bg-slate-50/70 p-4"
                       >
                         <div className="flex items-center justify-between text-xs">
                           <span className="font-semibold text-[#0B2857]">{c.user_name}</span>

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, BadgeCheck, QrCode, Search, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { notify } from "@/lib/notify";
 
 export default function PublicCertificateVerifyIndexPage() {
   const router = useRouter();
@@ -16,7 +17,9 @@ export default function PublicCertificateVerifyIndexPage() {
     e.preventDefault();
     const trimmed = code.trim();
     if (!trimmed) {
-      setError("Masukkan kode verifikasi yang tertera pada sertifikat.");
+      const msg = "Masukkan kode verifikasi yang tertera pada sertifikat.";
+      setError(msg);
+      notify.warning(msg);
       return;
     }
     setError(null);
@@ -45,11 +48,10 @@ export default function PublicCertificateVerifyIndexPage() {
 
       <main className="mx-auto flex w-full max-w-4xl flex-1 items-center px-4 py-10 sm:px-6">
         <Card className="w-full overflow-hidden">
-          <div className="h-1.5 w-full bg-gradient-to-r from-[#0B2857] via-[#1688D4] to-[#00D4FF]" />
           <CardContent className="p-8 sm:p-10">
             <div className="mx-auto flex max-w-xl flex-col items-center text-center">
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[#1688D4]/10 text-[#1688D4]">
-                <BadgeCheck className="h-9 w-9" />
+              <div className="flex h-14 w-14 items-center justify-center rounded bg-slate-100 text-[#0B2857]">
+                <BadgeCheck className="h-8 w-8" />
               </div>
               <h1 className="mt-4 text-2xl font-extrabold text-[#0B2857] sm:text-3xl">
                 Verifikasi E-Sertifikat GENMATIKA
@@ -70,7 +72,7 @@ export default function PublicCertificateVerifyIndexPage() {
                     }}
                     placeholder="Contoh: GM-CERT-XXXXXX"
                     aria-label="Kode verifikasi sertifikat"
-                    className="h-11 w-full rounded-lg border border-slate-200 bg-white pr-3 pl-9 font-mono text-sm text-slate-800 placeholder:font-sans placeholder:text-slate-400 focus:ring-2 focus:ring-[#1688D4] focus:outline-none"
+                    className="h-11 w-full rounded border border-slate-200 bg-white pr-3 pl-9 font-mono text-sm text-slate-800 placeholder:font-sans placeholder:text-slate-400 focus:ring-2 focus:ring-[#1688D4] focus:outline-none"
                   />
                 </div>
                 <Button type="submit" variant="cta" className="h-11 px-5">
@@ -79,7 +81,7 @@ export default function PublicCertificateVerifyIndexPage() {
               </form>
               {error && <p className="mt-2 text-xs font-medium text-red-600">{error}</p>}
 
-              <div className="mt-7 flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-left text-xs leading-relaxed text-slate-600">
+              <div className="mt-7 flex items-start gap-2 rounded border border-slate-200 bg-slate-50 px-4 py-3 text-left text-xs leading-relaxed text-slate-600">
                 <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#159B79]" />
                 <span>
                   Kode verifikasi bersifat unik dan tercantum di bagian bawah sertifikat bersama QR

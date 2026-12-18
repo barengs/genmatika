@@ -29,7 +29,7 @@ export function CareerRadarChart({ scores }: CareerRadarChartProps) {
   const items = useMemo(() => scores.slice(0, 8), [scores]);
   if (items.length < 3) {
     return (
-      <div className="rounded-xl border border-dashed border-[var(--border-subtle)] p-8 text-center text-sm text-[var(--text-muted)]">
+      <div className="rounded border border-dashed border-[var(--border-subtle)] p-8 text-center text-sm text-[var(--text-muted)]">
         Skor dimensi belum cukup untuk ditampilkan sebagai radar (minimal 3 dimensi).
       </div>
     );
@@ -97,7 +97,7 @@ export function CareerRadarChart({ scores }: CareerRadarChartProps) {
       </svg>
       <div className="grid w-full grid-cols-2 gap-2 sm:grid-cols-3">
         {items.map((d) => (
-          <div key={d.dimension_code} className="rounded-lg border border-[var(--border-subtle)] px-2.5 py-2 text-xs">
+          <div key={d.dimension_code} className="rounded border border-[var(--border-subtle)] px-2.5 py-2 text-xs">
             <div className="font-semibold text-[var(--text-primary)]">
               {d.dimension_code} — {d.dimension_name}
             </div>

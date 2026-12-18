@@ -66,9 +66,9 @@ export function ProvinceBarChart({ data }: ProvinceBarChartProps) {
                 {item.schools_count} sekolah ({item.percentage}%)
               </span>
             </div>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+            <div className="h-1.5 w-full overflow-hidden rounded-sm bg-slate-100 dark:bg-slate-800">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-[#0B2857] to-[#1688D4]"
+                className="h-full rounded-sm bg-[#1688D4]"
                 style={{ width: `${Math.min(100, Math.max(12, item.percentage))}%` }}
               />
             </div>

@@ -31,6 +31,18 @@
   --text-secondary: #4B5B76;
   --text-muted: #7C8BA1;
   --border-subtle: #E2E8F0;
+
+  /* React Toastify — Minimal Clean Theme */
+  --toastify-font-family: var(--font-sans);
+  --toastify-toast-bd-radius: 4px;
+  --toastify-color-light: #FFFFFF;
+  --toastify-color-dark: #131E35;
+  --toastify-color-info: #1688D4;
+  --toastify-color-success: #159B79;
+  --toastify-color-warning: #D97706;
+  --toastify-color-error: #DC2626;
+  --toastify-text-color-light: #0B2857;
+  --toastify-text-color-dark: #F1F5F9;
 }
 
 .dark {
@@ -59,23 +71,21 @@ h1, h2, h3, h4, h5, h6 {
   font-family: var(--font-heading);
 }
 
-.genmatika-gradient {
-  background: linear-gradient(95deg, #00D4FF 0%, #1688D4 52%, #7546B8 100%);
-}
-
-.genmatika-gradient-text {
-  background: linear-gradient(95deg, #00B8E6 0%, #1688D4 52%, #7546B8 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-}
-
 .velzon-card {
   background-color: var(--bg-card);
   border: 1px solid var(--border-subtle);
-  border-radius: 12px;
-  box-shadow: 0 1px 3px rgba(11, 40, 87, 0.04), 0 1px 2px rgba(11, 40, 87, 0.02);
+  border-radius: 4px;
+  box-shadow: 0 1px 2px rgba(11, 40, 87, 0.04);
 }
 
 .velzon-card:hover {
-  box-shadow: 0 4px 12px rgba(11, 40, 87, 0.06);
+  box-shadow: 0 2px 6px rgba(11, 40, 87, 0.06);
+}
+
+.Toastify__toast {
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px !important;
+  box-shadow: 0 4px 12px rgba(11, 40, 87, 0.08) !important;
+  font-size: 0.875rem;
+  line-height: 1.4;
 }

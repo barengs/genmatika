@@ -13,6 +13,8 @@ import { Badge } from "@/components/ui/badge";
 import { useLoginMutation } from "@/store/api/baseApi";
 import { useAppDispatch } from "@/store";
 import { setCredentials } from "@/store/slices/authSlice";
+import { getApiErrorMessage } from "@/lib/api-error";
+import { notify } from "@/lib/notify";
 
 const loginSchema = z.object({
   email: z.string().email("Masukkan alamat email yang valid"),
@@ -59,21 +61,22 @@ export default function LoginPage() {
             accessToken: res.data.access_token,
           }),
         );
+        notify.success(`Selamat datang kembali, ${res.data.user.full_name}.`);
         router.push("/dashboard");
       }
     } catch (err: unknown) {
-      const apiErr = err as { data?: { message?: string } };
-      setServerError(apiErr?.data?.message || "Gagal masuk. Periksa kembali email dan kata sandi.");
+      const msg = getApiErrorMessage(err, "Gagal masuk. Periksa kembali email dan kata sandi Anda.");
+      setServerError(msg);
+      notify.error(msg);
     }
   };
 
   return (
     <div className="grid min-h-screen lg:grid-cols-2">
       {/* Left Brand Panel */}
-      <div className="relative hidden flex-col justify-between overflow-hidden bg-[#0B2857] p-12 text-white lg:flex">
-        <div className="pointer-events-none absolute -right-24 -bottom-24 h-96 w-96 rounded-full bg-[#1688D4]/30 blur-3xl" />
+      <div className="relative hidden flex-col justify-between bg-[#0B2857] p-12 text-white lg:flex">
         <Link href="/" className="relative flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white p-1.5">
+          <div className="flex h-11 w-11 items-center justify-center rounded bg-white p-1.5">
             <img
               src="/images/logo-genmatika.png"
               alt="Logo GENMATIKA"
@@ -90,7 +93,7 @@ export default function LoginPage() {
         </Link>
 
         <div className="relative space-y-5">
-          <div className="genmatika-gradient inline-flex rounded-full px-4 py-1 text-xs font-semibold">
+          <div className="inline-flex rounded-sm border border-white/20 bg-white/10 px-3 py-1 text-xs font-medium text-slate-100">
             Cakap Digital, Cerdas Ber-AI, Kreatif, dan Berdaya Saing
           </div>
           <h1 className="text-3xl leading-tight font-bold">
@@ -104,7 +107,7 @@ export default function LoginPage() {
 
         <div className="relative flex items-center gap-2 text-xs text-slate-400">
           <ShieldCheck className="h-4 w-4 text-[#159B79]" />
-          Autentikasi Argon2id + HttpOnly JWT + Isolasi Multi-Sekolah
+          Keamanan akun terenkripsi & isolasi data multi-sekolah
         </div>
       </div>
 
@@ -128,7 +131,7 @@ export default function LoginPage() {
             </div>
 
             {serverError && (
-              <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-[#DC2626]">
+              <div className="mb-4 rounded border border-[var(--border-subtle)] bg-slate-50 px-3.5 py-2.5 text-xs font-medium text-[#DC2626]">
                 {serverError}
               </div>
             )}
@@ -187,8 +190,9 @@ export default function LoginPage() {
                     onClick={() => {
                       setValue("email", acc.email);
                       setValue("password", "password123");
+                      notify.info(`Akun demo ${acc.label} siap digunakan.`);
                     }}
-                    className="rounded-lg border border-slate-200 bg-slate-50 p-2 text-left transition-colors hover:border-[#1688D4] hover:bg-[#1688D4]/5 cursor-pointer"
+                    className="rounded border border-[var(--border-subtle)] bg-slate-50 p-2 text-left transition-colors hover:bg-slate-100 cursor-pointer"
                   >
                     <div className="text-xs font-semibold text-[#0B2857]">{acc.label}</div>
                     <Badge variant="info" className="mt-1 text-[10px]">

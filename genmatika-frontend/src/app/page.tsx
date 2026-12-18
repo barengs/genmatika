@@ -144,18 +144,16 @@ export default function LandingPage() {
       </header>
 
       {/* Hero Section */}
-      <section className="relative overflow-hidden bg-gradient-to-b from-[#F4F7FA] via-white to-white pt-16 pb-20 sm:pt-24">
-        <div className="pointer-events-none absolute -top-24 left-1/2 h-96 w-[760px] -translate-x-1/2 rounded-full bg-gradient-to-r from-[#00D4FF]/15 via-[#1688D4]/15 to-[#7546B8]/15 blur-3xl" />
-
-        <div className="relative mx-auto max-w-7xl px-4 text-center sm:px-6 lg:px-8">
-          <div className="genmatika-gradient mx-auto mb-6 inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-semibold text-white shadow-sm">
-            <Sparkles className="h-3.5 w-3.5" />
+      <section className="border-b border-slate-200 bg-[#F4F7FA] pt-16 pb-20 sm:pt-24">
+        <div className="mx-auto max-w-7xl px-4 text-center sm:px-6 lg:px-8">
+          <div className="mx-auto mb-6 inline-flex items-center gap-2 rounded-sm border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-[#0B2857]">
+            <Sparkles className="h-3.5 w-3.5 text-[#1688D4]" />
             Cakap Digital, Cerdas Ber-AI, Kreatif, dan Berdaya Saing
           </div>
 
           <h1 className="mx-auto max-w-4xl text-3xl leading-tight font-extrabold tracking-tight text-[#0B2857] sm:text-5xl lg:text-[54px]">
             Ekosistem Digital Terpadu untuk{" "}
-            <span className="genmatika-gradient-text">Generasi Terampil AI & TIK</span>
+            <span className="text-[#1688D4]">Generasi Terampil AI & TIK</span>
           </h1>
 
           <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-slate-600 sm:text-lg">
@@ -179,21 +177,21 @@ export default function LandingPage() {
             </Button>
           </div>
 
-          {/* Dashboard Preview Mockup (Velzon Hero Showcase Pattern) */}
+          {/* Dashboard Preview Mockup */}
           <div className="mx-auto mt-14 max-w-5xl">
-            <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xl shadow-[#0B2857]/10">
+            <div className="overflow-hidden rounded border border-slate-200 bg-white shadow-sm">
               {/* Browser Chrome */}
               <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2.5">
                 <div className="flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-full bg-red-400" />
-                  <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
-                  <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" />
+                  <span className="h-2.5 w-2.5 rounded-full bg-slate-300" />
+                  <span className="h-2.5 w-2.5 rounded-full bg-slate-300" />
+                  <span className="h-2.5 w-2.5 rounded-full bg-slate-300" />
                 </div>
-                <div className="rounded-md bg-white px-4 py-1 text-[11px] font-medium text-slate-500 shadow-2xs">
+                <div className="rounded-sm border border-slate-200 bg-white px-4 py-1 text-[11px] font-medium text-slate-500">
                   app.genmatika.id/dashboard
                 </div>
                 <Badge variant="success" className="text-[10px]">
-                  Live Rust API
+                  Aktif
                 </Badge>
               </div>
 
@@ -204,7 +202,7 @@ export default function LandingPage() {
                     GENMATIKA SHELL
                   </div>
                   <div className="space-y-2 text-xs text-slate-300">
-                    <div className="rounded-md bg-[#1688D4] px-2.5 py-1.5 font-semibold text-white">
+                    <div className="rounded-sm bg-[#1688D4] px-2.5 py-1.5 font-semibold text-white">
                       Dashboard Utama
                     </div>
                     <div className="px-2.5 py-1">GM-LEARN (LMS)</div>
@@ -221,7 +219,7 @@ export default function LandingPage() {
                       { label: "Sekolah Mitra", val: "148", delta: "+29.1%" },
                       { label: "E-Sertifikat", val: "8.240", delta: "+18.5%" },
                     ].map((stat) => (
-                      <div key={stat.label} className="rounded-lg border border-slate-200 bg-white p-3">
+                      <div key={stat.label} className="rounded border border-slate-200 bg-white p-3">
                         <div className="text-[10px] font-semibold uppercase text-slate-400">
                           {stat.label}
                         </div>
@@ -231,18 +229,18 @@ export default function LandingPage() {
                     ))}
                   </div>
                   <div className="mt-4 grid grid-cols-12 gap-3">
-                    <div className="col-span-8 rounded-lg border border-slate-200 bg-white p-4">
+                    <div className="col-span-8 rounded border border-slate-200 bg-white p-4">
                       <div className="mb-3 flex items-center justify-between text-xs font-semibold text-[#0B2857]">
                         <span>Tren Enrollment & Kelulusan CBT</span>
-                        <span className="text-[10px] text-[#1688D4]">TanStack Charts</span>
+                        <span className="text-[10px] text-[#1688D4]">Analitik Bulanan</span>
                       </div>
                       <div className="flex h-28 items-end gap-2">
                         {[55, 72, 60, 88, 70, 78, 62, 74, 92, 82, 95, 100].map((h, i) => (
-                          <div key={i} className="flex-1 rounded-t bg-[#159B79]/85" style={{ height: `${h}%` }} />
+                          <div key={i} className="flex-1 rounded-t-sm bg-[#159B79]/85" style={{ height: `${h}%` }} />
                         ))}
                       </div>
                     </div>
-                    <div className="col-span-4 rounded-lg border border-slate-200 bg-white p-4">
+                    <div className="col-span-4 rounded border border-slate-200 bg-white p-4">
                       <div className="mb-2 text-xs font-semibold text-[#0B2857]">Sebaran Wilayah</div>
                       <div className="space-y-2 text-[11px]">
                         {[
@@ -256,9 +254,9 @@ export default function LandingPage() {
                               <span>{r.name}</span>
                               <span>{r.pct}%</span>
                             </div>
-                            <div className="mt-1 h-1.5 rounded-full bg-slate-100">
+                            <div className="mt-1 h-1.5 rounded-sm bg-slate-100">
                               <div
-                                className="h-full rounded-full bg-[#1688D4]"
+                                className="h-full rounded-sm bg-[#1688D4]"
                                 style={{ width: `${r.pct}%` }}
                               />
                             </div>
@@ -312,10 +310,10 @@ export default function LandingPage() {
               return (
                 <div
                   key={feat.title}
-                  className="velzon-card p-6 transition-all hover:-translate-y-1"
+                  className="velzon-card p-6 transition-colors"
                 >
                   <div
-                    className={`mb-4 inline-flex h-11 w-11 items-center justify-center rounded-xl ${feat.color}`}
+                    className={`mb-4 inline-flex h-10 w-10 items-center justify-center rounded ${feat.color}`}
                   >
                     <Icon className="h-5 w-5" />
                   </div>
@@ -358,7 +356,7 @@ export default function LandingPage() {
             </ul>
           </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-[#0B2857] p-6 font-mono text-xs text-slate-200 shadow-xl">
+          <div className="rounded border border-slate-200 bg-[#0B2857] p-6 font-mono text-xs text-slate-200">
             <div className="mb-4 flex items-center justify-between border-b border-white/10 pb-3">
               <span className="text-[#00D4FF]">genmatika-stack.blueprint.v2.1</span>
               <span className="rounded bg-[#159B79]/20 px-2 py-0.5 text-[#34D399]">
@@ -414,7 +412,7 @@ API Spec  : OpenAPI 3.1 (/swagger-ui)`}
       {/* Statistics & Process */}
       <section id="alur" className="py-20">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-2 gap-6 rounded-2xl border border-slate-200 bg-[#F4F7FA] p-8 text-center lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-6 rounded border border-slate-200 bg-[#F4F7FA] p-8 text-center lg:grid-cols-4">
             {[
               { value: "11 Role", label: "Granular Multi-Role RBAC" },
               { value: "5 Modul", label: "News, Learn, Exam, Career, Inspire" },
@@ -458,7 +456,7 @@ API Spec  : OpenAPI 3.1 (/swagger-ui)`}
                 const Icon = p.icon;
                 return (
                   <div key={p.step} className="velzon-card p-6 text-center">
-                    <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-[#1688D4]/10 text-[#1688D4]">
+                    <div className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded bg-slate-100 text-[#0B2857]">
                       <Icon className="h-5 w-5" />
                     </div>
                     <div className="text-xs font-bold text-[#FF9418]">LANGKAH {p.step}</div>
@@ -498,7 +496,7 @@ API Spec  : OpenAPI 3.1 (/swagger-ui)`}
       <footer className="bg-[#0B2857] py-12 text-slate-300">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-6 px-4 sm:px-6 md:flex-row lg:px-8">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-white p-1">
+            <div className="flex h-10 w-10 items-center justify-center rounded bg-white p-1">
               <img
                 src="/images/logo-genmatika.png"
                 alt="Logo GENMATIKA"

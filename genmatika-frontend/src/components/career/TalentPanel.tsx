@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Award,
   BriefcaseBusiness,
@@ -23,6 +23,8 @@ import {
   useSearchTalentQuery,
 } from "@/store/api/baseApi";
 import type { TableQueryParams } from "@/lib/types";
+import { getApiErrorMessage } from "@/lib/api-error";
+import { notify } from "@/lib/notify";
 import { formatShortDate, getInitials } from "@/lib/utils";
 
 interface Props {
@@ -53,10 +55,26 @@ export function TalentPanel({ isRecruiter }: Props) {
   const publicList = useGetPublicAlumniQuery(params, { skip: isRecruiter });
   const listRes = isRecruiter ? recruiterList.data : publicList.data;
   const isLoading = isRecruiter ? recruiterList.isLoading : publicList.isLoading;
+  const listError = isRecruiter ? recruiterList.error : publicList.error;
 
   const recruiterDetail = useGetTalentDetailQuery(selectedId ?? "", { skip: !isRecruiter || !selectedId });
   const publicDetail = useGetPublicAlumniDetailQuery(selectedId ?? "", { skip: isRecruiter || !selectedId });
   const detail = isRecruiter ? recruiterDetail.data : publicDetail.data;
+  const detailError = isRecruiter ? recruiterDetail.error : publicDetail.error;
+
+  useEffect(() => {
+    if (listError) {
+      const msg = getApiErrorMessage(listError, "Gagal memuat daftar profil alumni. Silakan coba lagi.");
+      notify.error(msg);
+    }
+  }, [listError]);
+
+  useEffect(() => {
+    if (detailError) {
+      const msg = getApiErrorMessage(detailError, "Gagal memuat detail profil alumni. Silakan coba lagi.");
+      notify.error(msg);
+    }
+  }, [detailError]);
 
   return (
     <div className="space-y-5">
@@ -93,10 +111,15 @@ export function TalentPanel({ isRecruiter }: Props) {
               Open to Work / Internship
             </label>
           </div>
-          <div className="flex items-start gap-2 rounded-lg bg-[#159B79]/8 p-3 text-xs text-[var(--text-secondary)]">
+          <div className="flex items-start gap-2 rounded border border-[var(--border-subtle)] bg-slate-50 p-3 text-xs text-[var(--text-secondary)] dark:bg-slate-900/50">
             <Award className="mt-0.5 h-4 w-4 shrink-0 text-[#159B79]" />
             Hanya profil dengan persetujuan <strong>alumni_public_showcase</strong> yang tampil. Mahasiswa aktif dan hasil asesmen privat tidak pernah diekspos.
           </div>
+          {listError ? (
+            <div className="rounded border border-[var(--border-subtle)] bg-slate-50 px-4 py-3 text-sm text-[#DC2626] dark:bg-slate-900/50">
+              {getApiErrorMessage(listError, "Gagal memuat daftar profil alumni. Silakan coba lagi.")}
+            </div>
+          ) : null}
           {isLoading && (
             <div className="flex items-center gap-2 text-sm text-[var(--text-muted)]">
               <Loader2 className="h-4 w-4 animate-spin" /> Mencari profil...
@@ -108,12 +131,12 @@ export function TalentPanel({ isRecruiter }: Props) {
                 key={alumni.id}
                 type="button"
                 onClick={() => setSelectedId(alumni.id)}
-                className="rounded-xl border border-[var(--border-subtle)] p-4 text-left transition-all hover:border-[#1688D4] hover:shadow-sm"
+                className="cursor-pointer rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-900/50"
               >
                 <div className="flex items-start gap-3">
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#0B2857] text-sm font-bold text-white">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded bg-[#0B2857] text-sm font-bold text-white">
                     {alumni.avatar_url ? (
-                      <img src={alumni.avatar_url} alt="" className="h-11 w-11 rounded-full object-cover" />
+                      <img src={alumni.avatar_url} alt="" className="h-11 w-11 rounded object-cover" />
                     ) : (
                       getInitials(alumni.full_name)
                     )}
@@ -133,7 +156,7 @@ export function TalentPanel({ isRecruiter }: Props) {
                 <p className="mt-2 line-clamp-2 text-xs text-[var(--text-muted)]">{alumni.bio}</p>
                 <div className="mt-3 flex flex-wrap items-center gap-1.5">
                   {alumni.skills.slice(0, 4).map((s) => (
-                    <span key={s} className="rounded bg-[#1688D4]/10 px-1.5 py-0.5 text-[10px] text-[#1688D4]">{s}</span>
+                    <span key={s} className="rounded-sm bg-slate-100 px-1.5 py-0.5 text-[10px] text-[#1688D4] dark:bg-slate-800">{s}</span>
                   ))}
                 </div>
                 <div className="mt-3 flex items-center gap-2 border-t border-[var(--border-subtle)] pt-2.5">
@@ -148,7 +171,7 @@ export function TalentPanel({ isRecruiter }: Props) {
       </Card>
 
       {selectedId && detail?.data && (
-        <Card className="border-[#1688D4]/40">
+        <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <BriefcaseBusiness className="h-4 w-4 text-[#1688D4]" />
@@ -158,9 +181,9 @@ export function TalentPanel({ isRecruiter }: Props) {
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="flex flex-wrap items-center gap-3">
-              <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[#0B2857] text-lg font-bold text-white">
+              <div className="flex h-14 w-14 items-center justify-center rounded bg-[#0B2857] text-lg font-bold text-white">
                 {detail.data.avatar_url ? (
-                  <img src={detail.data.avatar_url} alt="" className="h-14 w-14 rounded-full object-cover" />
+                  <img src={detail.data.avatar_url} alt="" className="h-14 w-14 rounded object-cover" />
                 ) : (
                   getInitials(detail.data.full_name)
                 )}
@@ -185,7 +208,7 @@ export function TalentPanel({ isRecruiter }: Props) {
             <p className="text-sm leading-relaxed text-[var(--text-secondary)]">{detail.data.bio}</p>
             <div className="flex flex-wrap gap-1.5">
               {detail.data.skills.map((s) => (
-                <span key={s} className="rounded-md bg-slate-100 px-2 py-1 text-xs dark:bg-slate-800">{s}</span>
+                <span key={s} className="rounded-sm bg-slate-100 px-2 py-1 text-xs dark:bg-slate-800">{s}</span>
               ))}
             </div>
             {detail.data.verified_certificates.length > 0 && (
@@ -200,7 +223,7 @@ export function TalentPanel({ isRecruiter }: Props) {
                       href={c.verification_path}
                       target="_blank"
                       rel="noreferrer"
-                      className="flex items-center justify-between rounded-lg border border-[var(--border-subtle)] p-2.5 text-xs hover:border-[#1688D4]"
+                      className="flex items-center justify-between rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-xs transition-colors hover:bg-slate-50 dark:hover:bg-slate-900/50"
                     >
                       <span className="truncate">{c.title}</span>
                       <span className="ml-2 inline-flex items-center gap-1 text-[#1688D4]">
@@ -216,7 +239,7 @@ export function TalentPanel({ isRecruiter }: Props) {
                 <h4 className="mb-2 text-xs font-semibold">Portofolio</h4>
                 <div className="grid gap-2 sm:grid-cols-2">
                   {detail.data.portfolios.map((p) => (
-                    <div key={p.id} className="rounded-lg border border-[var(--border-subtle)] p-3">
+                    <div key={p.id} className="rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-sm font-semibold">{p.title}</span>
                         <Badge variant="outline">{p.category}</Badge>

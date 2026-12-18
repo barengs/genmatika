@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useForm } from "react-hook-form";
@@ -27,6 +27,8 @@ import {
 } from "@/store/api/baseApi";
 import { useAppSelector } from "@/store";
 import type { SchoolItem } from "@/lib/types";
+import { notify } from "@/lib/notify";
+import { getApiErrorMessage } from "@/lib/api-error";
 
 const createSchoolSchema = z.object({
   name: z.string().min(3, "Nama sekolah minimal 3 karakter"),
@@ -55,7 +57,7 @@ export default function SchoolsPage() {
   const [joinMessage, setJoinMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
-  const { data, isLoading, isError, refetch } = useGetSchoolsQuery({
+  const { data, isLoading, isError, error: schoolsError, refetch } = useGetSchoolsQuery({
     page,
     per_page: 10,
     search,
@@ -64,26 +66,34 @@ export default function SchoolsPage() {
     sort_dir: sortDir,
   });
 
+  useEffect(() => {
+    if (isError) {
+      notify.error(
+        getApiErrorMessage(schoolsError, "Gagal memuat daftar sekolah mitra. Silakan coba muat ulang."),
+      );
+    }
+  }, [isError, schoolsError]);
+
   const [createSchool, { isLoading: isCreating }] = useCreateSchoolMutation();
   const [joinClassByCode, { isLoading: isJoining }] = useJoinClassByCodeMutation();
 
   const handleJoinClass = async (e: React.FormEvent) => {
     e.preventDefault();
     setJoinMessage(null);
-    if (!joinCode.trim()) return;
+    if (!joinCode.trim()) {
+      notify.warning("Mohon masukkan kode kelas terlebih dahulu.");
+      return;
+    }
     try {
       const res = await joinClassByCode({ join_code: joinCode.trim() }).unwrap();
-      setJoinMessage({
-        ok: true,
-        text: `Berhasil bergabung ke kelas ${res.data.name} (${res.data.join_code})!`,
-      });
+      const text = `Berhasil bergabung ke kelas ${res.data.name} (${res.data.join_code})!`;
+      setJoinMessage({ ok: true, text });
+      notify.success(text);
       setJoinCode("");
     } catch (err: unknown) {
-      const apiErr = err as { data?: { message?: string } };
-      setJoinMessage({
-        ok: false,
-        text: apiErr?.data?.message || "Kode kelas tidak ditemukan atau tidak aktif.",
-      });
+      const text = getApiErrorMessage(err, "Kode kelas tidak ditemukan atau sudah tidak aktif.");
+      setJoinMessage({ ok: false, text });
+      notify.error(text);
     }
   };
 
@@ -104,11 +114,13 @@ export default function SchoolsPage() {
         ...values,
         email: values.email || undefined,
       }).unwrap();
+      notify.success("Sekolah mitra berhasil didaftarkan!");
       reset();
       setDialogOpen(false);
     } catch (err: unknown) {
-      const apiErr = err as { data?: { message?: string } };
-      setSubmitError(apiErr?.data?.message || "Gagal menambahkan sekolah mitra.");
+      const msg = getApiErrorMessage(err, "Gagal menambahkan sekolah mitra. Silakan coba lagi.");
+      setSubmitError(msg);
+      notify.error(msg);
     }
   };
 
@@ -142,7 +154,7 @@ export default function SchoolsPage() {
         header: "Nama Sekolah",
         cell: ({ row }) => (
           <Link href={`/schools/${row.original.id}`} className="group flex items-center gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#0B2857]/10 text-[#0B2857] dark:bg-sky-500/15 dark:text-sky-300">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-[#0B2857]/10 text-[#0B2857] dark:bg-sky-500/15 dark:text-sky-300">
               <Building2 className="h-4 w-4" />
             </div>
             <div>
@@ -227,7 +239,7 @@ export default function SchoolsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Manajemen Sekolah Mitra"
-        subtitle="Arsitektur Single-Tenant Multi-Sekolah dengan isolasi akses SchoolScope otomatis."
+        subtitle="Kelola sekolah mitra, kelas, dan siswa dengan isolasi akses otomatis per sekolah."
         breadcrumbs={[
           { label: "GENMATIKA", href: "/dashboard" },
           { label: "Sekolah Mitra" },
@@ -257,10 +269,8 @@ export default function SchoolsPage() {
                   />
                   {joinMessage && (
                     <div
-                      className={`rounded-lg px-3 py-2 text-xs font-medium ${
-                        joinMessage.ok
-                          ? "bg-[#159B79]/10 text-[#159B79]"
-                          : "bg-red-50 text-[#DC2626]"
+                      className={`rounded border border-[var(--border-subtle)] bg-slate-50 px-3 py-2 text-xs font-medium dark:bg-slate-900/50 ${
+                        joinMessage.ok ? "text-[#159B79]" : "text-[#DC2626]"
                       }`}
                     >
                       {joinMessage.text}
@@ -291,18 +301,23 @@ export default function SchoolsPage() {
                   <DialogHeader>
                     <DialogTitle>Daftarkan Sekolah Mitra Baru</DialogTitle>
                     <DialogDescription>
-                      Sekolah baru akan tersimpan langsung ke PostgreSQL dan siap menerima kelas serta
+                      Sekolah baru akan langsung tersimpan dan siap menerima data kelas serta
                       import siswa.
                     </DialogDescription>
                   </DialogHeader>
 
                   {submitError && (
-                    <div className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-[#DC2626]">
+                    <div className="mb-3 rounded border border-[var(--border-subtle)] bg-slate-50 px-3 py-2 text-xs text-[#DC2626] dark:bg-slate-900/50">
                       {submitError}
                     </div>
                   )}
 
-                  <form onSubmit={handleSubmit(onCreateSubmit)} className="space-y-3.5">
+                  <form
+                    onSubmit={handleSubmit(onCreateSubmit, () =>
+                      notify.warning("Mohon lengkapi data sekolah yang wajib diisi dengan benar."),
+                    )}
+                    className="space-y-3.5"
+                  >
                     <div>
                       <label className="mb-1 block text-xs font-semibold">Nama Sekolah</label>
                       <Input placeholder="SMAN 1 Cendekia" {...register("name")} />
@@ -322,7 +337,7 @@ export default function SchoolsPage() {
                         <label className="mb-1 block text-xs font-semibold">Jenjang</label>
                         <select
                           {...register("level")}
-                          className="flex h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
+                          className="flex h-10 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
                         >
                           <option value="sma">SMA</option>
                           <option value="smk">SMK</option>
@@ -360,7 +375,7 @@ export default function SchoolsPage() {
             ) : (
               <Badge variant="info" className="gap-1.5 px-3 py-1.5">
                 <ShieldCheck className="h-3.5 w-3.5" />
-                Mode SchoolScope Terisolasi
+                Akses Khusus Sekolah Anda
               </Badge>
             )}
           </div>

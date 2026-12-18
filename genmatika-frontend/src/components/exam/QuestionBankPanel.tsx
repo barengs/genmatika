@@ -32,6 +32,7 @@ import {
 } from "@/store/api/baseApi";
 import type { CreateQuestionRequest, QuestionItem, QuestionOptionInput, QuestionType } from "@/lib/types";
 import { getApiErrorMessage } from "@/lib/api-error";
+import { notify } from "@/lib/notify";
 import {
   DIFFICULTY_LABELS,
   formatDateTimeId,
@@ -64,7 +65,7 @@ export function QuestionBankPanel() {
   const [typeFilter, setTypeFilter] = useState("all");
   const [difficultyFilter, setDifficultyFilter] = useState("all");
 
-  const { data, isLoading, isFetching, refetch } = useGetQuestionsQuery({
+  const { data, isLoading, isFetching, isError, error: queryError, refetch } = useGetQuestionsQuery({
     page,
     per_page: 12,
     search,
@@ -266,38 +267,43 @@ export function QuestionBankPanel() {
     e.preventDefault();
     setFormError(null);
 
+    const failValidation = (msg: string) => {
+      setFormError(msg);
+      notify.warning(msg);
+    };
+
     // Client-side light validation for friendly errors before server validation
     if (questionText.trim().length < 5) {
-      setFormError("Teks soal minimal 5 karakter.");
+      failValidation("Teks soal minimal 5 karakter.");
       return;
     }
     if (questionType === "multiple_choice") {
       if (choices.some((c) => !c.text.trim())) {
-        setFormError("Semua opsi pilihan ganda wajib diisi.");
+        failValidation("Semua opsi pilihan ganda wajib diisi.");
         return;
       }
       if (choices.filter((c) => c.correct).length !== 1) {
-        setFormError("Pilihan ganda wajib memiliki tepat 1 jawaban benar.");
+        failValidation("Pilihan ganda wajib memiliki tepat 1 jawaban benar.");
         return;
       }
     }
     if (questionType === "complex_multiple_choice") {
       if (choices.some((c) => !c.text.trim())) {
-        setFormError("Semua opsi PG kompleks wajib diisi.");
+        failValidation("Semua opsi PG kompleks wajib diisi.");
         return;
       }
       if (choices.filter((c) => c.correct).length < 1) {
-        setFormError("PG kompleks minimal memiliki 1 jawaban benar.");
+        failValidation("PG kompleks minimal memiliki 1 jawaban benar.");
         return;
       }
     }
     if (questionType === "short_answer" && !acceptedText.trim()) {
-      setFormError("Isian singkat wajib memiliki minimal 1 jawaban diterima.");
+      failValidation("Isian singkat wajib memiliki minimal 1 jawaban diterima.");
       return;
     }
     if (questionType === "matching") {
       if (matchPairs.length < 2 || matchPairs.some((p) => !p.left.trim() || !p.right.trim())) {
-        setFormError("Menjodohkan minimal 2 pasang dan seluruh teks kiri/kanan wajib diisi.");
+        failValidation("Menjodohkan minimal 2 pasang dan seluruh teks kiri/kanan wajib diisi.");
         return;
       }
     }
@@ -307,12 +313,16 @@ export function QuestionBankPanel() {
       const body = buildRequest();
       if (editing) {
         await updateQuestion({ id: editing.id, body }).unwrap();
+        notify.success("Perubahan soal berhasil disimpan.");
       } else {
         await createQuestion(body).unwrap();
+        notify.success("Soal baru berhasil ditambahkan ke Bank Soal.");
       }
       setDialogOpen(false);
     } catch (err) {
-      setFormError(getApiErrorMessage(err, "Gagal menyimpan soal ke Bank Soal."));
+      const msg = getApiErrorMessage(err, "Gagal menyimpan soal ke Bank Soal. Silakan coba lagi.");
+      setFormError(msg);
+      notify.error(msg);
     } finally {
       setSaving(false);
     }
@@ -323,9 +333,12 @@ export function QuestionBankPanel() {
     setListError(null);
     try {
       await deleteQuestion(deleteTarget.id).unwrap();
+      notify.success("Soal berhasil dihapus dari Bank Soal.");
       setDeleteTarget(null);
     } catch (err) {
-      setListError(getApiErrorMessage(err, "Gagal menghapus soal."));
+      const msg = getApiErrorMessage(err, "Gagal menghapus soal. Pastikan soal tidak sedang dipakai pada paket ujian.");
+      setListError(msg);
+      notify.error(msg);
       setDeleteTarget(null);
     }
   };
@@ -352,7 +365,7 @@ export function QuestionBankPanel() {
               setTypeFilter(e.target.value);
               setPage(1);
             }}
-            className="h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-primary)]"
+            className="h-10 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-primary)]"
           >
             <option value="all">Semua Tipe Soal</option>
             {Object.entries(QUESTION_TYPE_LABELS).map(([value, label]) => (
@@ -367,7 +380,7 @@ export function QuestionBankPanel() {
               setDifficultyFilter(e.target.value);
               setPage(1);
             }}
-            className="h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-primary)]"
+            className="h-10 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-primary)]"
           >
             <option value="all">Semua Tingkat Kesulitan</option>
             <option value="easy">Mudah</option>
@@ -383,10 +396,16 @@ export function QuestionBankPanel() {
         </CardContent>
       </Card>
 
-      {listError && (
-        <div className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{listError}</span>
+      {(listError || isError) && (
+        <div className="flex items-start gap-2.5 rounded border border-[var(--border-subtle)] bg-slate-50 px-4 py-3 text-sm text-red-700 dark:bg-slate-900/50 dark:text-red-300">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#DC2626]" />
+          <span>
+            {listError ||
+              getApiErrorMessage(
+                queryError,
+                "Gagal memuat Bank Soal. Coba muat ulang beberapa saat lagi.",
+              )}
+          </span>
         </div>
       )}
 
@@ -444,7 +463,9 @@ export function QuestionBankPanel() {
                         <li
                           key={opt.id}
                           className={`flex items-start gap-1.5 rounded px-2 py-1 ${
-                            opt.is_correct ? "bg-emerald-50 font-medium text-emerald-800" : "bg-[var(--bg-page)]"
+                            opt.is_correct
+                              ? "bg-slate-50 font-medium text-[#159B79] dark:bg-slate-900/50 dark:text-emerald-300"
+                              : "bg-[var(--bg-page)]"
                           }`}
                         >
                           {opt.is_correct ? (
@@ -533,7 +554,7 @@ export function QuestionBankPanel() {
                 <select
                   value={questionType}
                   onChange={(e) => handleTypeChange(e.target.value as QuestionType)}
-                  className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
+                  className="h-10 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
                 >
                   {Object.entries(QUESTION_TYPE_LABELS).map(([value, label]) => (
                     <option key={value} value={value}>
@@ -547,7 +568,7 @@ export function QuestionBankPanel() {
                 <select
                   value={difficulty}
                   onChange={(e) => setDifficulty(e.target.value)}
-                  className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
+                  className="h-10 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
                 >
                   <option value="easy">Mudah</option>
                   <option value="medium">Sedang</option>
@@ -579,7 +600,7 @@ export function QuestionBankPanel() {
                 value={questionText}
                 onChange={(e) => setQuestionText(e.target.value)}
                 placeholder="Tulis pertanyaan yang jelas dan kontekstual..."
-                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm"
+                className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm"
                 required
               />
             </div>
@@ -591,10 +612,10 @@ export function QuestionBankPanel() {
                   {(["Benar", "Salah"] as const).map((val) => (
                     <label
                       key={val}
-                      className={`flex flex-1 cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 text-sm ${
+                      className={`flex flex-1 cursor-pointer items-center gap-2 rounded border px-3 py-2.5 text-sm ${
                         tfCorrect === val
-                          ? "border-[#1688D4] bg-[#1688D4]/10 font-semibold text-[#0B2857]"
-                          : "border-[var(--border-subtle)]"
+                          ? "border-transparent bg-[#0B2857] font-semibold text-white"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-card)]"
                       }`}
                     >
                       <input
@@ -693,7 +714,7 @@ export function QuestionBankPanel() {
                     value={acceptedText}
                     onChange={(e) => setAcceptedText(e.target.value)}
                     placeholder={"LLM\nLarge Language Model"}
-                    className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 font-mono text-sm"
+                    className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 font-mono text-sm"
                   />
                 </div>
                 <label className="flex items-center gap-2 text-xs font-medium text-[var(--text-secondary)]">
@@ -776,7 +797,7 @@ export function QuestionBankPanel() {
                   value={essayGuidelines}
                   onChange={(e) => setEssayGuidelines(e.target.value)}
                   placeholder="Contoh: Minimal 3 langkah verifikasi konkret dan argumentasi jelas."
-                  className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm"
+                  className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm"
                 />
               </div>
             )}
@@ -791,13 +812,13 @@ export function QuestionBankPanel() {
                 value={explanation}
                 onChange={(e) => setExplanation(e.target.value)}
                 placeholder="Jelaskan alasan jawaban benar..."
-                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm"
+                className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm"
               />
             </div>
 
             {formError && (
-              <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
-                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <div className="flex items-start gap-2 rounded border border-[var(--border-subtle)] bg-slate-50 px-3 py-2 text-xs text-red-700 dark:bg-slate-900/50 dark:text-red-300">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#DC2626]" />
                 <span>{formError}</span>
               </div>
             )}
@@ -825,7 +846,7 @@ export function QuestionBankPanel() {
             </DialogDescription>
           </DialogHeader>
           {deleteTarget && (
-            <div className="mb-3 rounded-lg bg-[var(--bg-page)] p-3 text-sm text-[var(--text-secondary)]">
+            <div className="mb-3 rounded bg-[var(--bg-page)] p-3 text-sm text-[var(--text-secondary)]">
               <Badge variant="info" className="mb-1.5">
                 {QUESTION_TYPE_SHORT_LABELS[deleteTarget.question_type] ?? deleteTarget.question_type}
               </Badge>

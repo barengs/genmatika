@@ -147,7 +147,7 @@ export function YouTubeEmbedPlayer({
 
   if (!videoId) {
     return (
-      <div className="flex aspect-video items-center justify-center rounded-xl border border-dashed border-[var(--border-subtle)] bg-slate-100 text-sm text-[var(--text-muted)]">
+      <div className="flex aspect-video items-center justify-center rounded border border-dashed border-[var(--border-subtle)] bg-slate-100 text-sm text-[var(--text-muted)]">
         Tautan video YouTube tidak valid
       </div>
     );
@@ -155,7 +155,7 @@ export function YouTubeEmbedPlayer({
 
   return (
     <div className="space-y-3">
-      <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-slate-950 shadow-md">
+      <div className="relative aspect-video w-full overflow-hidden rounded bg-slate-950">
         {apiReady ? (
           <div ref={hostRef} className="h-full w-full [&>iframe]:h-full [&>iframe]:w-full" />
         ) : (
@@ -169,7 +169,7 @@ export function YouTubeEmbedPlayer({
         )}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-2.5 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-2.5 text-xs">
         <div className="flex items-center gap-3 text-[var(--text-secondary)]">
           <span className="inline-flex items-center gap-1.5 font-medium">
             <Youtube className="h-4 w-4 text-[#DC2626]" />

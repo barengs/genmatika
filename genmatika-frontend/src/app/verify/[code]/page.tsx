@@ -124,10 +124,9 @@ function NotFoundCard({
 
   return (
     <Card className="overflow-hidden">
-      <div className="h-1.5 w-full bg-gradient-to-r from-slate-700 to-slate-400" />
       <CardContent className="p-8 text-center sm:p-10">
-        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-slate-100 text-slate-500">
-          <XCircle className="h-9 w-9" />
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded bg-slate-100 text-slate-500">
+          <XCircle className="h-8 w-8" />
         </div>
         <h1 className="mt-4 text-xl font-extrabold text-[#0B2857] sm:text-2xl">
           Sertifikat Tidak Ditemukan
@@ -182,11 +181,10 @@ function CertificateVerification({
     <div className="space-y-5">
       {valid ? (
         <Card className="overflow-hidden">
-          <div className="h-2 w-full bg-gradient-to-r from-[#0B2857] via-[#1688D4] to-[#00D4FF]" />
           <CardContent className="p-6 sm:p-8">
             <div className="flex flex-col items-center gap-3 text-center">
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-50 text-[#159B79] ring-8 ring-emerald-50/60">
-                <BadgeCheck className="h-9 w-9" />
+              <div className="flex h-14 w-14 items-center justify-center rounded bg-slate-100 text-[#159B79]">
+                <BadgeCheck className="h-8 w-8" />
               </div>
               <Badge variant="success" className="gap-1.5 px-3 py-1">
                 <CheckCircle2 className="h-3.5 w-3.5" /> Sertifikat Valid &amp; Terverifikasi
@@ -206,11 +204,10 @@ function CertificateVerification({
         </Card>
       ) : (
         <Card className="overflow-hidden">
-          <div className="h-2 w-full bg-gradient-to-r from-[#7F1D1D] to-[#DC2626]" />
           <CardContent className="p-6 sm:p-8">
             <div className="flex flex-col items-center gap-3 text-center">
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-red-50 text-[#DC2626] ring-8 ring-red-50/60">
-                <ShieldAlert className="h-9 w-9" />
+              <div className="flex h-14 w-14 items-center justify-center rounded bg-slate-100 text-[#DC2626]">
+                <ShieldAlert className="h-8 w-8" />
               </div>
               <Badge variant="danger" className="gap-1.5 px-3 py-1">
                 <XCircle className="h-3.5 w-3.5" /> Sertifikat Dicabut / Tidak Berlaku
@@ -218,7 +215,7 @@ function CertificateVerification({
               <h1 className="text-xl font-extrabold leading-snug text-[#0B2857] sm:text-2xl">
                 {certificate.title}
               </h1>
-              <p className="max-w-2xl rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-xs leading-relaxed text-red-800 dark:border-red-500/30 dark:bg-red-950/40 dark:text-red-200">
+              <p className="max-w-2xl rounded border border-[var(--border-subtle)] bg-slate-50 px-4 py-2.5 text-xs leading-relaxed text-[#DC2626] dark:bg-slate-900">
                 Sertifikat ini telah dicabut
                 {certificate.revoked_at
                   ? ` pada ${formatDateTimeId(certificate.revoked_at)}`
@@ -272,7 +269,7 @@ function CertificateVerification({
           </div>
 
           <div className="flex flex-col items-center gap-2">
-            <div className="flex h-44 w-44 items-center justify-center rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
+            <div className="flex h-44 w-44 items-center justify-center rounded border border-slate-200 bg-white p-3">
               {certificate.qr_svg_url ? (
                 <img
                   src={certificate.qr_svg_url}
@@ -300,7 +297,7 @@ function CertificateDetailGrid({
 }) {
   return (
     <>
-      <div className="mt-6 grid gap-2.5 rounded-xl border border-slate-200 bg-slate-50/80 p-4 text-sm sm:grid-cols-2">
+      <div className="mt-6 grid gap-2.5 rounded border border-slate-200 bg-slate-50/80 p-4 text-sm sm:grid-cols-2">
         <DetailRow
           icon={<User className="h-4 w-4 text-[#1688D4]" />}
           label="Penerima Sertifikat"
@@ -387,7 +384,7 @@ function DetailRow({
   className?: string;
 }) {
   return (
-    <div className={`rounded-lg border border-slate-200/80 bg-white px-3.5 py-2.5 ${className ?? ""}`}>
+    <div className={`rounded border border-slate-200/80 bg-white px-3.5 py-2.5 ${className ?? ""}`}>
       <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
         {icon}
         {label}
@@ -425,7 +422,7 @@ function VerifyAnotherForm({
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         aria-label="Kode verifikasi sertifikat"
-        className="h-9 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-800 placeholder:text-slate-400 focus:ring-2 focus:ring-[#1688D4] focus:outline-none"
+        className="h-9 min-w-0 flex-1 rounded border border-slate-200 bg-white px-3 text-sm text-slate-800 placeholder:text-slate-400 focus:ring-2 focus:ring-[#1688D4] focus:outline-none"
       />
       <Button type="submit" variant="default" size="sm" disabled={!value.trim()}>
         <Search className="h-4 w-4" /> Periksa

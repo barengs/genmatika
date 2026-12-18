@@ -12,6 +12,8 @@ import { Input } from "@/components/ui/input";
 import { useRegisterMutation } from "@/store/api/baseApi";
 import { useAppDispatch } from "@/store";
 import { setCredentials } from "@/store/slices/authSlice";
+import { getApiErrorMessage } from "@/lib/api-error";
+import { notify } from "@/lib/notify";
 
 const registerSchema = z.object({
   full_name: z.string().min(2, "Nama lengkap minimal 2 karakter"),
@@ -56,11 +58,13 @@ export default function RegisterPage() {
             accessToken: res.data.access_token,
           }),
         );
+        notify.success("Pendaftaran berhasil. Selamat datang di GENMATIKA!");
         router.push("/dashboard");
       }
     } catch (err: unknown) {
-      const apiErr = err as { data?: { message?: string } };
-      setServerError(apiErr?.data?.message || "Pendaftaran gagal. Silakan periksa data Anda.");
+      const msg = getApiErrorMessage(err, "Pendaftaran gagal. Silakan periksa kembali data Anda.");
+      setServerError(msg);
+      notify.error(msg);
     }
   };
 
@@ -91,7 +95,7 @@ export default function RegisterPage() {
           </div>
 
           {serverError && (
-            <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-[#DC2626]">
+            <div className="mb-4 rounded border border-[var(--border-subtle)] bg-slate-50 px-3.5 py-2.5 text-xs font-medium text-[#DC2626]">
               {serverError}
             </div>
           )}
@@ -139,7 +143,7 @@ export default function RegisterPage() {
                 </label>
                 <select
                   {...register("role")}
-                  className="flex h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-white px-3 text-sm text-[#0B2857] focus:outline-none focus:ring-2 focus:ring-[#1688D4]"
+                  className="flex h-10 w-full rounded border border-[var(--border-subtle)] bg-white px-3 text-sm text-[#0B2857] focus:outline-none focus:ring-2 focus:ring-[#1688D4]"
                 >
                   <option value="student">Siswa / Pelajar</option>
                   <option value="alumni">Alumni</option>
@@ -147,7 +151,7 @@ export default function RegisterPage() {
               </div>
             </div>
 
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5">
+            <div className="rounded border border-[var(--border-subtle)] bg-slate-50 p-3.5">
               <label className="flex items-start gap-2.5 text-xs text-slate-600 cursor-pointer">
                 <input
                   type="checkbox"
@@ -183,7 +187,7 @@ export default function RegisterPage() {
 
           <div className="mt-5 flex items-center justify-between border-t border-slate-200 pt-4 text-xs text-slate-500">
             <span className="inline-flex items-center gap-1 text-[#159B79]">
-              <ShieldCheck className="h-3.5 w-3.5" /> Tercatat di user_consents
+              <ShieldCheck className="h-3.5 w-3.5" /> Privasi dilindungi UU PDP
             </span>
             <span>
               Sudah terdaftar?{" "}

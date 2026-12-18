@@ -10,6 +10,7 @@ import {
   Calendar,
   CheckCircle2,
   Clock,
+  Copy,
   Download,
   ExternalLink,
   FileText,
@@ -24,6 +25,8 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { getApiErrorMessage } from "@/lib/api-error";
+import { notify } from "@/lib/notify";
 import type { ExamResult, ExamResultQuestion } from "@/lib/types";
 import { formatDateTimeId, formatScore, QUESTION_TYPE_LABELS, SESSION_STATUS_LABELS } from "./examUtils";
 
@@ -202,19 +205,19 @@ export function ExamResultView({
   const isCbt = variant === "cbt";
   const ended = result.status !== "in_progress";
 
+  const handleCopyCode = async (code: string) => {
+    try {
+      await navigator.clipboard.writeText(code);
+      notify.success("Kode verifikasi sertifikat berhasil disalin.");
+    } catch (err) {
+      notify.error(getApiErrorMessage(err, "Gagal menyalin kode verifikasi."));
+    }
+  };
+
   return (
     <div className="space-y-5">
       {/* Hero Summary */}
       <Card className="overflow-hidden">
-        <div
-          className={
-            result.passed
-              ? "h-2 w-full bg-gradient-to-r from-[#159B79] via-[#1688D4] to-[#00D4FF]"
-              : result.status === "disqualified"
-                ? "h-2 w-full bg-gradient-to-r from-[#DC2626] to-[#F59E0B]"
-                : "h-2 w-full bg-gradient-to-r from-[#0B2857] via-[#1688D4] to-[#FF9418]"
-          }
-        />
         <CardContent className="p-5 sm:p-6">
           <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
             <div className="min-w-0 flex-1">
@@ -264,7 +267,7 @@ export function ExamResultView({
               </div>
             </div>
 
-            <div className="flex shrink-0 flex-col items-start gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] px-5 py-4 lg:items-center lg:text-center">
+            <div className="flex shrink-0 flex-col items-start gap-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-page)] px-5 py-4 lg:items-center lg:text-center">
               <span className="text-[10px] font-bold tracking-widest text-[var(--text-muted)] uppercase">
                 Skor Akhir
               </span>
@@ -291,11 +294,11 @@ export function ExamResultView({
           </div>
 
           {result.essay_pending_count > 0 && (
-            <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <div className="mt-4 flex items-start gap-2.5 rounded border border-[var(--border-subtle)] bg-slate-50 px-4 py-3 text-sm text-[var(--text-primary)] dark:bg-slate-900/50">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#B45309]" />
               <div>
                 <div className="font-semibold">Masih ada {result.essay_pending_count} jawaban esai menunggu penilaian mentor.</div>
-                <p className="mt-0.5 text-xs text-amber-800">
+                <p className="mt-0.5 text-xs text-[var(--text-muted)]">
                   Skor di atas adalah skor objektif sementara. Sertifikat akan diterbitkan otomatis setelah mentor
                   menilai esai dan skor akhir memenuhi ambang kelulusan.
                 </p>
@@ -304,8 +307,8 @@ export function ExamResultView({
           )}
 
           {result.status === "graded" && result.passed && !certificate && (
-            <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
-              <BadgeCheck className="mt-0.5 h-4 w-4 shrink-0" />
+            <div className="mt-4 flex items-start gap-2.5 rounded border border-[var(--border-subtle)] bg-slate-50 px-4 py-3 text-sm text-[var(--text-primary)] dark:bg-slate-900/50">
+              <BadgeCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#1688D4]" />
               <span>
                 Sertifikat untuk sesi ini sedang/telah diproses. Periksa halaman E-Sertifikat untuk status terkini.
               </span>
@@ -313,11 +316,11 @@ export function ExamResultView({
           )}
 
           {result.status === "disqualified" && (
-            <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
-              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
+            <div className="mt-4 flex items-start gap-2.5 rounded border border-[var(--border-subtle)] bg-slate-50 px-4 py-3 text-sm text-[var(--text-primary)] dark:bg-slate-900/50">
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#DC2626]" />
               <div>
-                <div className="font-semibold">Sesi didiskualifikasi oleh Anti-Cheat Engine.</div>
-                <p className="mt-0.5 text-xs text-red-800">
+                <div className="font-semibold text-[#DC2626]">Sesi didiskualifikasi oleh Anti-Cheat Engine.</div>
+                <p className="mt-0.5 text-xs text-[var(--text-muted)]">
                   Jumlah peringatan melebihi batas maksimum ({result.max_cheat_warnings}). Jawaban tidak dinilai dan
                   tidak ada sertifikat yang diterbitkan.
                 </p>
@@ -356,12 +359,11 @@ export function ExamResultView({
 
       {/* Certificate */}
       {certificate && (
-        <Card className="overflow-hidden border-[#D4A017]/40">
-          <div className="h-1.5 w-full bg-gradient-to-r from-[#0B2857] via-[#D4A017] to-[#0B2857]" />
+        <Card className="overflow-hidden">
           <CardContent className="p-5 sm:p-6">
             <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
               <div className="flex items-start gap-4">
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#0B2857] text-[#FFD166]">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded bg-[#0B2857] text-[#FFD166]">
                   <Award className="h-6 w-6" />
                 </div>
                 <div>
@@ -376,9 +378,17 @@ export function ExamResultView({
                     <span>
                       Nomor: <strong className="font-mono text-[var(--text-secondary)]">{certificate.certificate_number}</strong>
                     </span>
-                    <span>
+                    <span className="inline-flex items-center gap-1.5">
                       Kode Verifikasi:{" "}
                       <strong className="font-mono text-[var(--text-secondary)]">{certificate.verification_code}</strong>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyCode(certificate.verification_code)}
+                        title="Salin kode verifikasi"
+                        className="rounded p-0.5 text-[var(--text-muted)] hover:bg-slate-200/70 hover:text-[var(--text-primary)] dark:hover:bg-slate-800"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                      </button>
                     </span>
                     <span>Diterbitkan: {formatDateTimeId(certificate.issued_at)}</span>
                     <span>Skor: {formatScore(certificate.score)}</span>
@@ -387,7 +397,7 @@ export function ExamResultView({
               </div>
               <div className="flex flex-wrap items-center gap-2.5">
                 {certificate.is_valid && (
-                  <div className="hidden h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-white p-1 sm:flex">
+                  <div className="hidden h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded border border-[var(--border-subtle)] bg-white p-1 sm:flex">
                     <img
                       src={certificate.qr_svg_url}
                       alt="QR Code Verifikasi Sertifikat"
@@ -442,9 +452,9 @@ export function ExamResultView({
                         <Badge variant={masteryBadge(comp.mastery_level)}>{comp.mastery_level}</Badge>
                       </div>
                     </div>
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-slate-700/60">
+                    <div className="h-2 w-full overflow-hidden rounded-sm bg-slate-200/80 dark:bg-slate-700/60">
                       <div
-                        className={`h-full rounded-full transition-all ${masteryColor(comp.mastery_level)}`}
+                        className={`h-full rounded-sm transition-all ${masteryColor(comp.mastery_level)}`}
                         style={{ width: `${Math.min(100, Math.max(0, comp.score_percentage))}%` }}
                       />
                     </div>
@@ -462,12 +472,12 @@ export function ExamResultView({
               <h3 className="text-sm font-bold text-[var(--text-primary)]">Rekomendasi Remedial</h3>
             </div>
             {result.remedial_recommendations.length === 0 ? (
-              <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3.5 text-sm text-emerald-900">
+              <div className="rounded border border-[var(--border-subtle)] bg-slate-50 p-3.5 text-sm text-[var(--text-primary)] dark:bg-slate-900/50">
                 <div className="flex items-center gap-2 font-semibold">
-                  <GraduationCap className="h-4 w-4" />
+                  <GraduationCap className="h-4 w-4 text-[#159B79]" />
                   {result.passed ? "Kompetensi sudah memenuhi ambang kelulusan." : "Tidak ada rekomendasi khusus."}
                 </div>
-                <p className="mt-1 text-xs text-emerald-800">
+                <p className="mt-1 text-xs text-[var(--text-muted)]">
                   {result.passed
                     ? "Pertahankan penguasaan Anda dengan mengikuti course lanjutan atau tryout berikutnya."
                     : "Hubungi mentor untuk bimbingan tambahan."}
@@ -479,7 +489,7 @@ export function ExamResultView({
                   <Link
                     key={course.course_id}
                     href={`/learning/${course.slug}`}
-                    className="block rounded-lg border border-[var(--border-subtle)] p-3 transition-colors hover:border-[#1688D4] hover:bg-[#1688D4]/5"
+                    className="block rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 transition-colors hover:bg-slate-50 dark:hover:bg-slate-900/50"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <span className="text-sm font-semibold text-[var(--text-primary)]">{course.title}</span>
@@ -518,11 +528,11 @@ export function ExamResultView({
               return (
                 <details
                   key={q.question_id}
-                  className="group rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)]/50"
+                  className="group rounded border border-[var(--border-subtle)] bg-[var(--bg-page)]/50"
                   open={q.is_correct === false || essayPending}
                 >
                   <summary className="flex cursor-pointer list-none items-start gap-3 p-3.5">
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--bg-card)] text-xs font-bold text-[var(--text-secondary)] shadow-xs">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-[var(--bg-card)] text-xs font-bold text-[var(--text-secondary)] shadow-xs">
                       {idx + 1}
                     </span>
                     <div className="min-w-0 flex-1">
@@ -555,7 +565,7 @@ export function ExamResultView({
                   </summary>
                   <div className="space-y-3 border-t border-[var(--border-subtle)] px-4 pt-3 pb-4 text-sm">
                     <div className="grid gap-3 md:grid-cols-2">
-                      <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3">
+                      <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3">
                         <div className="mb-1 text-[10px] font-bold tracking-wider text-[var(--text-muted)] uppercase">
                           Jawaban Peserta
                         </div>
@@ -564,30 +574,30 @@ export function ExamResultView({
                         </p>
                       </div>
                       {correctText && (
-                        <div className="rounded-lg border border-emerald-200 bg-emerald-50/80 p-3">
-                          <div className="mb-1 text-[10px] font-bold tracking-wider text-emerald-700 uppercase">
+                        <div className="rounded border border-[var(--border-subtle)] bg-slate-50 p-3 dark:bg-slate-900/50">
+                          <div className="mb-1 text-[10px] font-bold tracking-wider text-[#159B79] uppercase">
                             Kunci Jawaban
                           </div>
-                          <p className="text-sm leading-relaxed whitespace-pre-line text-emerald-900">
+                          <p className="text-sm leading-relaxed whitespace-pre-line text-[var(--text-primary)]">
                             {correctText}
                           </p>
                         </div>
                       )}
                     </div>
                     {q.explanation && (
-                      <div className="rounded-lg border border-sky-100 bg-sky-50/80 p-3">
-                        <div className="mb-1 text-[10px] font-bold tracking-wider text-sky-700 uppercase">
+                      <div className="rounded border border-[var(--border-subtle)] bg-slate-50 p-3 dark:bg-slate-900/50">
+                        <div className="mb-1 text-[10px] font-bold tracking-wider text-[#1688D4] uppercase">
                           Penjelasan
                         </div>
-                        <p className="text-sm leading-relaxed text-sky-950">{q.explanation}</p>
+                        <p className="text-sm leading-relaxed text-[var(--text-secondary)]">{q.explanation}</p>
                       </div>
                     )}
                     {q.feedback && (
-                      <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
-                        <div className="mb-1 text-[10px] font-bold tracking-wider text-amber-700 uppercase">
+                      <div className="rounded border border-[var(--border-subtle)] bg-slate-50 p-3 dark:bg-slate-900/50">
+                        <div className="mb-1 text-[10px] font-bold tracking-wider text-[#B45309] uppercase">
                           Umpan Balik Mentor
                         </div>
-                        <p className="text-sm leading-relaxed text-amber-950">{q.feedback}</p>
+                        <p className="text-sm leading-relaxed text-[var(--text-secondary)]">{q.feedback}</p>
                       </div>
                     )}
                   </div>

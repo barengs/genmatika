@@ -51,6 +51,7 @@ import type {
   QuestionType,
 } from "@/lib/types";
 import { getApiErrorMessage } from "@/lib/api-error";
+import { notify } from "@/lib/notify";
 import {
   EXAM_STATUS_LABELS,
   EXAM_TYPE_LABELS,
@@ -142,7 +143,7 @@ export function ExamManagerPanel() {
   const [typeFilter, setTypeFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
 
-  const { data, isLoading, isFetching, refetch, isError } = useGetExamsQuery({
+  const { data, isLoading, isFetching, refetch, isError, error: queryError } = useGetExamsQuery({
     page,
     per_page: 9,
     search,
@@ -294,42 +295,47 @@ export function ExamManagerPanel() {
     e.preventDefault();
     setFormError(null);
 
+    const failValidation = (msg: string) => {
+      setFormError(msg);
+      notify.warning(msg);
+    };
+
     if (form.title.trim().length < 3) {
-      setFormError("Judul paket ujian minimal 3 karakter.");
+      failValidation("Judul paket ujian minimal 3 karakter.");
       return;
     }
     const duration = Number(form.duration_minutes);
     if (!Number.isFinite(duration) || duration < 1 || duration > 600) {
-      setFormError("Durasi ujian harus antara 1 sampai 600 menit.");
+      failValidation("Durasi ujian harus antara 1 sampai 600 menit.");
       return;
     }
     const passing = Number(form.passing_score);
     if (!Number.isFinite(passing) || passing < 0 || passing > 100) {
-      setFormError("Nilai ambang kelulusan harus antara 0 sampai 100.");
+      failValidation("Nilai ambang kelulusan harus antara 0 sampai 100.");
       return;
     }
     const maxAttempts = Number(form.max_attempts);
     if (!Number.isInteger(maxAttempts) || maxAttempts < 1) {
-      setFormError("Maksimum percobaan minimal 1 kali.");
+      failValidation("Maksimum percobaan minimal 1 kali.");
       return;
     }
     const maxWarnings = Number(form.max_cheat_warnings);
     if (!Number.isInteger(maxWarnings) || maxWarnings < 0) {
-      setFormError("Batas peringatan anti-cheat tidak boleh negatif.");
+      failValidation("Batas peringatan anti-cheat tidak boleh negatif.");
       return;
     }
     if (form.start_time && form.end_time && new Date(form.end_time) <= new Date(form.start_time)) {
-      setFormError("Waktu selesai harus setelah waktu mulai.");
+      failValidation("Waktu selesai harus setelah waktu mulai.");
       return;
     }
     if (selectedQuestions.length === 0) {
-      setFormError("Paket ujian minimal memiliki 1 soal dari Bank Soal.");
+      failValidation("Paket ujian minimal memiliki 1 soal dari Bank Soal.");
       return;
     }
     for (const q of selectedQuestions) {
       const pts = Number(q.points);
       if (!Number.isFinite(pts) || pts < 0.25 || pts > 100) {
-        setFormError("Bobot poin setiap soal harus antara 0.25 dan 100.");
+        failValidation("Bobot poin setiap soal harus antara 0.25 dan 100.");
         return;
       }
     }
@@ -339,13 +345,17 @@ export function ExamManagerPanel() {
       const body = buildRequest();
       if (editingExamId) {
         await updateExam({ id: editingExamId, body }).unwrap();
+        notify.success("Perubahan paket ujian berhasil disimpan.");
       } else {
         await createExam(body).unwrap();
+        notify.success("Paket ujian baru berhasil dibuat.");
       }
       setDialogOpen(false);
       setEditingExamId(null);
     } catch (err) {
-      setFormError(getApiErrorMessage(err, "Gagal menyimpan paket ujian."));
+      const msg = getApiErrorMessage(err, "Gagal menyimpan paket ujian. Silakan coba lagi.");
+      setFormError(msg);
+      notify.error(msg);
     } finally {
       setSaving(false);
     }
@@ -373,7 +383,7 @@ export function ExamManagerPanel() {
               setTypeFilter(e.target.value);
               setPage(1);
             }}
-            className="h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-primary)]"
+            className="h-10 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-primary)]"
           >
             <option value="all">Semua Jenis Ujian</option>
             {Object.entries(EXAM_TYPE_LABELS).map(([value, label]) => (
@@ -388,7 +398,7 @@ export function ExamManagerPanel() {
               setStatusFilter(e.target.value);
               setPage(1);
             }}
-            className="h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-primary)]"
+            className="h-10 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-primary)]"
           >
             <option value="all">Semua Status</option>
             {Object.entries(EXAM_STATUS_LABELS).map(([value, label]) => (
@@ -408,9 +418,15 @@ export function ExamManagerPanel() {
       </Card>
 
       {(listError || isError) && (
-        <div className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{listError || "Gagal memuat daftar paket ujian."}</span>
+        <div className="flex items-start gap-2.5 rounded border border-[var(--border-subtle)] bg-slate-50 px-4 py-3 text-sm text-red-700 dark:bg-slate-900/50 dark:text-red-300">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#DC2626]" />
+          <span>
+            {listError ||
+              getApiErrorMessage(
+                queryError,
+                "Gagal memuat daftar paket ujian. Coba muat ulang beberapa saat lagi.",
+              )}
+          </span>
         </div>
       )}
 
@@ -443,7 +459,6 @@ export function ExamManagerPanel() {
         <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
           {exams.map((exam: ExamListItem) => (
             <Card key={exam.id} className="flex flex-col overflow-hidden">
-              <div className="genmatika-gradient h-1.5 w-full" />
               <CardContent className="flex flex-1 flex-col p-5">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="info">{EXAM_TYPE_LABELS[exam.exam_type] ?? exam.exam_type}</Badge>
@@ -465,18 +480,18 @@ export function ExamManagerPanel() {
                 </p>
 
                 <div className="mt-3.5 grid grid-cols-2 gap-2 text-xs">
-                  <div className="flex items-center gap-1.5 rounded-lg bg-[var(--bg-page)] px-2.5 py-1.5 text-[var(--text-secondary)]">
+                  <div className="flex items-center gap-1.5 rounded bg-[var(--bg-page)] px-2.5 py-1.5 text-[var(--text-secondary)]">
                     <Timer className="h-3.5 w-3.5 text-[#1688D4]" /> {exam.duration_minutes} menit
                   </div>
-                  <div className="flex items-center gap-1.5 rounded-lg bg-[var(--bg-page)] px-2.5 py-1.5 text-[var(--text-secondary)]">
+                  <div className="flex items-center gap-1.5 rounded bg-[var(--bg-page)] px-2.5 py-1.5 text-[var(--text-secondary)]">
                     <Target className="h-3.5 w-3.5 text-[#159B79]" /> Lulus{" "}
                     {formatScore(exam.passing_score)}
                   </div>
-                  <div className="flex items-center gap-1.5 rounded-lg bg-[var(--bg-page)] px-2.5 py-1.5 text-[var(--text-secondary)]">
+                  <div className="flex items-center gap-1.5 rounded bg-[var(--bg-page)] px-2.5 py-1.5 text-[var(--text-secondary)]">
                     <FileQuestion className="h-3.5 w-3.5 text-[#7546B8]" /> {exam.questions_count}{" "}
                     soal • {formatScore(exam.total_points)} poin
                   </div>
-                  <div className="flex items-center gap-1.5 rounded-lg bg-[var(--bg-page)] px-2.5 py-1.5 text-[var(--text-secondary)]">
+                  <div className="flex items-center gap-1.5 rounded bg-[var(--bg-page)] px-2.5 py-1.5 text-[var(--text-secondary)]">
                     <Calendar className="h-3.5 w-3.5 text-[#FF9418]" /> Maks. {exam.max_attempts}x
                     percobaan
                   </div>
@@ -582,7 +597,7 @@ export function ExamManagerPanel() {
                     value={form.description}
                     onChange={(e) => patchForm("description", e.target.value)}
                     placeholder="Deskripsi singkat cakupan materi dan ketentuan ujian..."
-                    className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm"
+                    className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm"
                   />
                 </div>
                 <div>
@@ -590,7 +605,7 @@ export function ExamManagerPanel() {
                   <select
                     value={form.exam_type}
                     onChange={(e) => patchForm("exam_type", e.target.value as ExamType)}
-                    className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
+                    className="h-10 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
                   >
                     {Object.entries(EXAM_TYPE_LABELS).map(([value, label]) => (
                       <option key={value} value={value}>
@@ -606,7 +621,7 @@ export function ExamManagerPanel() {
                     onChange={(e) =>
                       patchForm("status", e.target.value as ExamFormState["status"])
                     }
-                    className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
+                    className="h-10 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
                   >
                     <option value="draft">Draft</option>
                     <option value="published">Terbit (Published)</option>
@@ -661,7 +676,7 @@ export function ExamManagerPanel() {
                   <select
                     value={form.course_id}
                     onChange={(e) => patchForm("course_id", e.target.value)}
-                    className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
+                    className="h-10 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
                   >
                     <option value="">— Tanpa course —</option>
                     {courses.map((course) => (
@@ -678,7 +693,7 @@ export function ExamManagerPanel() {
                   <select
                     value={form.school_id}
                     onChange={(e) => patchForm("school_id", e.target.value)}
-                    className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
+                    className="h-10 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
                   >
                     <option value="">— Ujian Global —</option>
                     {schools.map((school) => (
@@ -713,7 +728,7 @@ export function ExamManagerPanel() {
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
-                <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-[var(--border-subtle)] p-3">
+                <label className="flex cursor-pointer items-start gap-3 rounded border border-[var(--border-subtle)] p-3">
                   <input
                     type="checkbox"
                     checked={form.is_randomized}
@@ -727,7 +742,7 @@ export function ExamManagerPanel() {
                     </span>
                   </span>
                 </label>
-                <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-[var(--border-subtle)] p-3">
+                <label className="flex cursor-pointer items-start gap-3 rounded border border-[var(--border-subtle)] p-3">
                   <input
                     type="checkbox"
                     checked={form.strict_anticheat}
@@ -745,7 +760,7 @@ export function ExamManagerPanel() {
               </div>
 
               {/* Question picker */}
-              <div className="rounded-xl border border-[var(--border-subtle)] p-4">
+              <div className="rounded border border-[var(--border-subtle)] p-4">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h4 className="text-sm font-bold text-[var(--text-primary)]">
@@ -765,7 +780,7 @@ export function ExamManagerPanel() {
                     {selectedQuestions.map((q, idx) => (
                       <div
                         key={q.question_id}
-                        className="flex items-start gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)] p-2.5"
+                        className="flex items-start gap-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-page)] p-2.5"
                       >
                         <div className="flex flex-col gap-0.5">
                           <button
@@ -825,7 +840,7 @@ export function ExamManagerPanel() {
                     ))}
                   </div>
                 ) : (
-                  <div className="mb-4 rounded-lg border border-dashed border-[var(--border-subtle)] p-4 text-center text-xs text-[var(--text-muted)]">
+                  <div className="mb-4 rounded border border-dashed border-[var(--border-subtle)] p-4 text-center text-xs text-[var(--text-muted)]">
                     Belum ada soal terpilih. Tambahkan dari daftar Bank Soal di bawah.
                   </div>
                 )}
@@ -854,7 +869,7 @@ export function ExamManagerPanel() {
                     availableQuestions.map((q) => (
                       <div
                         key={q.id}
-                        className="flex items-center gap-2 rounded-lg border border-[var(--border-subtle)] px-3 py-2"
+                        className="flex items-center gap-2 rounded border border-[var(--border-subtle)] px-3 py-2"
                       >
                         <Badge variant="outline" className="shrink-0">
                           {QUESTION_TYPE_SHORT_LABELS[q.question_type as QuestionType] ??
@@ -873,8 +888,8 @@ export function ExamManagerPanel() {
               </div>
 
               {formError && (
-                <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
-                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <div className="flex items-start gap-2 rounded border border-[var(--border-subtle)] bg-slate-50 px-3 py-2 text-xs text-red-700 dark:bg-slate-900/50 dark:text-red-300">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#DC2626]" />
                   <span>{formError}</span>
                 </div>
               )}
@@ -923,7 +938,7 @@ function masteryBadgeVariant(level: string): "success" | "warning" | "danger" {
 }
 
 function ExamAnalyticsView({ examId }: { examId: string }) {
-  const { data, isLoading, isError, refetch } = useGetExamAnalyticsQuery(examId);
+  const { data, isLoading, isError, error, refetch } = useGetExamAnalyticsQuery(examId);
   const analytics: ExamAnalytics | undefined = data?.data;
 
   if (isLoading) {
@@ -945,7 +960,10 @@ function ExamAnalyticsView({ examId }: { examId: string }) {
       <div className="space-y-3 py-4 text-center">
         <AlertTriangle className="mx-auto h-8 w-8 text-red-500" />
         <p className="text-sm text-[var(--text-muted)]">
-          Gagal memuat analitik. Pastikan Anda pengelola ujian atau mentor sekolah terkait.
+          {getApiErrorMessage(
+            error,
+            "Gagal memuat analitik. Pastikan Anda pengelola ujian atau mentor sekolah terkait.",
+          )}
         </p>
         <Button variant="outline" size="sm" onClick={() => refetch()}>
           <RefreshCw className="h-3.5 w-3.5" /> Coba Lagi
@@ -967,7 +985,7 @@ function ExamAnalyticsView({ examId }: { examId: string }) {
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] p-3">
+        <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-page)] p-3">
           <div className="flex items-center gap-1.5 text-[10px] font-bold tracking-wider text-[var(--text-muted)] uppercase">
             <TrendingUp className="h-3.5 w-3.5 text-[#1688D4]" /> Rata-rata Skor
           </div>
@@ -979,7 +997,7 @@ function ExamAnalyticsView({ examId }: { examId: string }) {
             {formatScore(analytics.lowest_score)}
           </div>
         </div>
-        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] p-3">
+        <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-page)] p-3">
           <div className="flex items-center gap-1.5 text-[10px] font-bold tracking-wider text-[var(--text-muted)] uppercase">
             <CheckCircle2 className="h-3.5 w-3.5 text-[#159B79]" /> Tingkat Kelulusan
           </div>
@@ -990,7 +1008,7 @@ function ExamAnalyticsView({ examId }: { examId: string }) {
             {analytics.passed_count} lulus • {analytics.failed_count} belum lulus
           </div>
         </div>
-        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] p-3">
+        <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-page)] p-3">
           <div className="flex items-center gap-1.5 text-[10px] font-bold tracking-wider text-[var(--text-muted)] uppercase">
             <FileQuestion className="h-3.5 w-3.5 text-[#7546B8]" /> Status Sesi
           </div>
@@ -1001,7 +1019,7 @@ function ExamAnalyticsView({ examId }: { examId: string }) {
             <div>Diskualifikasi: {analytics.disqualified_sessions}</div>
           </div>
         </div>
-        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] p-3">
+        <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-page)] p-3">
           <div className="flex items-center gap-1.5 text-[10px] font-bold tracking-wider text-[var(--text-muted)] uppercase">
             <ShieldAlert className="h-3.5 w-3.5 text-[#DC2626]" /> Anti-Cheat
           </div>
@@ -1015,7 +1033,7 @@ function ExamAnalyticsView({ examId }: { examId: string }) {
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <div className="rounded-xl border border-[var(--border-subtle)] p-4">
+        <div className="rounded border border-[var(--border-subtle)] p-4">
           <h4 className="mb-3 text-sm font-bold text-[var(--text-primary)]">Sebaran Nilai</h4>
           {analytics.score_distribution.length === 0 ? (
             <p className="text-xs text-[var(--text-muted)]">Belum ada data nilai.</p>
@@ -1027,9 +1045,9 @@ function ExamAnalyticsView({ examId }: { examId: string }) {
                     <span>{bucket.label}</span>
                     <span className="font-semibold">{bucket.count} sesi</span>
                   </div>
-                  <div className="h-2 overflow-hidden rounded-full bg-slate-200/70 dark:bg-slate-700/60">
+                  <div className="h-2 overflow-hidden rounded-sm bg-slate-200/70 dark:bg-slate-700/60">
                     <div
-                      className="h-full rounded-full bg-gradient-to-r from-[#1688D4] to-[#00D4FF]"
+                      className="h-full rounded-sm bg-[#1688D4]"
                       style={{ width: `${Math.max(2, (bucket.count / maxBucket) * 100)}%` }}
                     />
                   </div>
@@ -1039,7 +1057,7 @@ function ExamAnalyticsView({ examId }: { examId: string }) {
           )}
         </div>
 
-        <div className="rounded-xl border border-[var(--border-subtle)] p-4">
+        <div className="rounded border border-[var(--border-subtle)] p-4">
           <h4 className="mb-3 text-sm font-bold text-[var(--text-primary)]">
             Penguasaan Kompetensi
           </h4>
@@ -1062,9 +1080,9 @@ function ExamAnalyticsView({ examId }: { examId: string }) {
                       </Badge>
                     </span>
                   </div>
-                  <div className="h-2 overflow-hidden rounded-full bg-slate-200/70 dark:bg-slate-700/60">
+                  <div className="h-2 overflow-hidden rounded-sm bg-slate-200/70 dark:bg-slate-700/60">
                     <div
-                      className={`h-full rounded-full ${masteryBarColor(comp.mastery_level)}`}
+                      className={`h-full rounded-sm ${masteryBarColor(comp.mastery_level)}`}
                       style={{ width: `${Math.min(100, Math.max(0, comp.score_percentage))}%` }}
                     />
                   </div>
@@ -1076,7 +1094,7 @@ function ExamAnalyticsView({ examId }: { examId: string }) {
       </div>
 
       {analytics.cheat_summary.length > 0 && (
-        <div className="rounded-xl border border-[var(--border-subtle)] p-4">
+        <div className="rounded border border-[var(--border-subtle)] p-4">
           <h4 className="mb-2 flex items-center gap-1.5 text-sm font-bold text-[var(--text-primary)]">
             <ShieldAlert className="h-4 w-4 text-[#DC2626]" /> Ringkasan Event Anti-Cheat
           </h4>
@@ -1090,7 +1108,7 @@ function ExamAnalyticsView({ examId }: { examId: string }) {
         </div>
       )}
 
-      <div className="rounded-xl border border-[var(--border-subtle)] p-4">
+      <div className="rounded border border-[var(--border-subtle)] p-4">
         <h4 className="mb-3 text-sm font-bold text-[var(--text-primary)]">Kualitas Butir Soal</h4>
         {analytics.question_stats.length === 0 ? (
           <p className="text-xs text-[var(--text-muted)]">Belum ada data pengerjaan soal.</p>

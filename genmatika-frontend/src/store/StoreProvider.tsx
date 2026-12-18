@@ -2,6 +2,8 @@
 
 import { useEffect, useRef } from "react";
 import { Provider } from "react-redux";
+import { ToastContainer } from "react-toastify";
+import "react-toastify/dist/ReactToastify.css";
 import { makeStore, type AppStore, useAppDispatch, useAppSelector } from "@/store";
 import { useGetMeQuery } from "@/store/api/baseApi";
 import { clearCredentials, setCredentials } from "@/store/slices/authSlice";
@@ -33,7 +35,23 @@ function StoreBootstrap({ children }: { children: React.ReactNode }) {
     }
   }, [isSuccess, isError, data, dispatch]);
 
-  return <>{children}</>;
+  return (
+    <>
+      {children}
+      <ToastContainer
+        position="top-right"
+        autoClose={4000}
+        hideProgressBar={false}
+        newestOnTop
+        closeOnClick
+        pauseOnFocusLoss
+        draggable
+        pauseOnHover
+        limit={4}
+        theme={theme === "dark" ? "dark" : "light"}
+      />
+    </>
+  );
 }
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {

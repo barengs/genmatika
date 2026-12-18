@@ -33,6 +33,7 @@ import {
 } from "@/store/api/baseApi";
 import type { ExamResult, ExamSessionListItem } from "@/lib/types";
 import { getApiErrorMessage } from "@/lib/api-error";
+import { notify } from "@/lib/notify";
 import {
   EXAM_TYPE_LABELS,
   formatDateTimeId,
@@ -53,7 +54,7 @@ export function ExamSessionsPanel({ mode, canGrade = false, title }: ExamSession
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
 
-  const { data, isLoading, isFetching, isError, refetch } = useGetExamSessionsQuery({
+  const { data, isLoading, isFetching, isError, error: queryError, refetch } = useGetExamSessionsQuery({
     page,
     per_page: 10,
     search,
@@ -102,7 +103,7 @@ export function ExamSessionsPanel({ mode, canGrade = false, title }: ExamSession
               setStatusFilter(e.target.value);
               setPage(1);
             }}
-            className="h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-primary)]"
+            className="h-10 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-primary)]"
           >
             <option value="all">Semua Status</option>
             {Object.entries(SESSION_STATUS_LABELS).map(([value, label]) => (
@@ -122,9 +123,14 @@ export function ExamSessionsPanel({ mode, canGrade = false, title }: ExamSession
       )}
 
       {isError && (
-        <div className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>Gagal memuat sesi ujian. Coba muat ulang beberapa saat lagi.</span>
+        <div className="flex items-start gap-2.5 rounded border border-[var(--border-subtle)] bg-slate-50 px-4 py-3 text-sm text-red-700 dark:bg-slate-900/50 dark:text-red-300">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#DC2626]" />
+          <span>
+            {getApiErrorMessage(
+              queryError,
+              "Gagal memuat sesi ujian. Coba muat ulang beberapa saat lagi.",
+            )}
+          </span>
         </div>
       )}
 
@@ -132,7 +138,7 @@ export function ExamSessionsPanel({ mode, canGrade = false, title }: ExamSession
         <Card className="space-y-3 p-5">
           {Array.from({ length: 5 }).map((_, i) => (
             <div key={i} className="flex items-center gap-4">
-              <Skeleton className="h-10 w-10 rounded-full" />
+              <Skeleton className="h-10 w-10 rounded" />
               <div className="flex-1 space-y-1.5">
                 <Skeleton className="h-4 w-1/3" />
                 <Skeleton className="h-3 w-1/2" />
@@ -361,7 +367,7 @@ function SessionResultDialog({
   canGrade,
   onClose,
 }: SessionResultDialogProps) {
-  const { data, isLoading, isError, refetch } = useGetExamResultQuery(sessionId);
+  const { data, isLoading, isError, error: resultError, refetch } = useGetExamResultQuery(sessionId);
   const [gradeSession, { isLoading: grading }] = useGradeExamSessionMutation();
 
   const result: ExamResult | undefined = data?.data;
@@ -399,7 +405,9 @@ function SessionResultDialog({
     setGradeSuccess(null);
 
     if (essayQuestions.length === 0) {
-      setGradeError("Tidak ada soal esai pada sesi ujian ini.");
+      const msg = "Tidak ada soal esai pada sesi ujian ini.";
+      setGradeError(msg);
+      notify.warning(msg);
       return;
     }
 
@@ -407,14 +415,16 @@ function SessionResultDialog({
     for (const q of essayQuestions) {
       const entry = scores[q.question_id] ?? { score: "", feedback: "" };
       if (entry.score.trim() === "") {
-        setGradeError("Seluruh skor esai wajib diisi (0 sampai poin maksimum).");
+        const msg = "Seluruh skor esai wajib diisi (0 sampai poin maksimum).";
+        setGradeError(msg);
+        notify.warning(msg);
         return;
       }
       const numeric = Number(entry.score);
       if (!Number.isFinite(numeric) || numeric < 0 || numeric > q.points) {
-        setGradeError(
-          `Skor esai harus berada pada rentang 0 sampai ${formatScore(q.points)} poin.`,
-        );
+        const msg = `Skor esai harus berada pada rentang 0 sampai ${formatScore(q.points)} poin.`;
+        setGradeError(msg);
+        notify.warning(msg);
         return;
       }
       payload.push({
@@ -429,11 +439,15 @@ function SessionResultDialog({
         sessionId,
         body: { essay_scores: payload },
       }).unwrap();
-      setGradeSuccess("Penilaian esai berhasil disimpan. Skor akhir dan sertifikat telah diperbarui.");
+      const successMsg = "Penilaian esai berhasil disimpan. Skor akhir dan sertifikat telah diperbarui.";
+      setGradeSuccess(successMsg);
+      notify.success(successMsg);
       setMode("view");
       refetch();
     } catch (err) {
-      setGradeError(getApiErrorMessage(err, "Gagal menyimpan penilaian esai."));
+      const msg = getApiErrorMessage(err, "Gagal menyimpan penilaian esai. Silakan coba lagi.");
+      setGradeError(msg);
+      notify.error(msg);
     }
   };
 
@@ -451,8 +465,8 @@ function SessionResultDialog({
       </DialogHeader>
 
       {gradeSuccess && (
-        <div className="mb-3 flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-900">
-          <ClipboardCheck className="mt-0.5 h-4 w-4 shrink-0" />
+        <div className="mb-3 flex items-start gap-2 rounded border border-[var(--border-subtle)] bg-slate-50 px-3.5 py-2.5 text-xs text-[var(--text-primary)] dark:bg-slate-900/50">
+          <ClipboardCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#159B79]" />
           <span>{gradeSuccess}</span>
         </div>
       )}
@@ -467,7 +481,10 @@ function SessionResultDialog({
         <div className="space-y-3 py-6 text-center">
           <AlertTriangle className="mx-auto h-8 w-8 text-red-500" />
           <p className="text-sm text-[var(--text-muted)]">
-            Gagal memuat hasil sesi ujian. Pastikan sesi telah dikumpulkan.
+            {getApiErrorMessage(
+              resultError,
+              "Gagal memuat hasil sesi ujian. Pastikan sesi telah dikumpulkan.",
+            )}
           </p>
           <Button variant="outline" size="sm" onClick={() => refetch()}>
             <RefreshCw className="h-3.5 w-3.5" /> Coba Lagi
@@ -475,7 +492,7 @@ function SessionResultDialog({
         </div>
       ) : mode === "grade" ? (
         <form onSubmit={handleGradeSubmit} className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3.5 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3.5 py-2.5 text-xs">
             <div>
               <span className="font-semibold text-[var(--text-primary)]">{result.user_name}</span>
               <span className="text-[var(--text-muted)]"> • {result.exam_title}</span>
@@ -491,7 +508,7 @@ function SessionResultDialog({
           </div>
 
           {essayQuestions.length === 0 ? (
-            <div className="rounded-lg border border-[var(--border-subtle)] p-6 text-center text-sm text-[var(--text-muted)]">
+            <div className="rounded border border-[var(--border-subtle)] p-6 text-center text-sm text-[var(--text-muted)]">
               Tidak ada soal esai pada sesi ujian ini.
             </div>
           ) : (
@@ -502,7 +519,7 @@ function SessionResultDialog({
                 return (
                   <div
                     key={q.question_id}
-                    className="rounded-xl border border-[var(--border-subtle)] p-4"
+                    className="rounded border border-[var(--border-subtle)] p-4"
                   >
                     <div className="mb-2 flex flex-wrap items-center gap-2">
                       <Badge variant="info">Esai {idx + 1}</Badge>
@@ -516,7 +533,7 @@ function SessionResultDialog({
                     <p className="text-sm leading-relaxed font-medium text-[var(--text-primary)]">
                       {q.question_text}
                     </p>
-                    <div className="mt-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)] p-3">
+                    <div className="mt-3 rounded border border-[var(--border-subtle)] bg-[var(--bg-page)] p-3">
                       <div className="mb-1 text-[10px] font-bold tracking-wider text-[var(--text-muted)] uppercase">
                         Jawaban Peserta
                       </div>
@@ -525,8 +542,8 @@ function SessionResultDialog({
                       </p>
                     </div>
                     {q.explanation && (
-                      <div className="mt-2.5 rounded-lg border border-sky-100 bg-sky-50/70 p-3 text-xs text-sky-950">
-                        <span className="font-semibold">Panduan / Pembahasan: </span>
+                      <div className="mt-2.5 rounded border border-[var(--border-subtle)] bg-slate-50 p-3 text-xs text-[var(--text-secondary)] dark:bg-slate-900/50">
+                        <span className="font-semibold text-[#1688D4]">Panduan / Pembahasan: </span>
                         {q.explanation}
                       </div>
                     )}
@@ -566,7 +583,7 @@ function SessionResultDialog({
                             }))
                           }
                           placeholder="Catatan penguatan untuk peserta..."
-                          className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm"
+                          className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm"
                         />
                       </div>
                     </div>
@@ -577,8 +594,8 @@ function SessionResultDialog({
           )}
 
           {gradeError && (
-            <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
-              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <div className="flex items-start gap-2 rounded border border-[var(--border-subtle)] bg-slate-50 px-3 py-2 text-xs text-red-700 dark:bg-slate-900/50 dark:text-red-300">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#DC2626]" />
               <span>{gradeError}</span>
             </div>
           )}
@@ -599,7 +616,7 @@ function SessionResultDialog({
       ) : (
         <div className="space-y-3">
           {canGrade && essayQuestions.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3.5 py-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3.5 py-2.5 text-xs">
               <span className="text-[var(--text-secondary)]">
                 {result.essay_pending_count > 0
                   ? `Terdapat ${result.essay_pending_count} jawaban esai yang menunggu penilaian.`

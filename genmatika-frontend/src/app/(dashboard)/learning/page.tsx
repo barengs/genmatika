@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -36,6 +36,8 @@ import {
   useGetCoursesQuery,
 } from "@/store/api/baseApi";
 import { useAppSelector } from "@/store";
+import { notify } from "@/lib/notify";
+import { getApiErrorMessage } from "@/lib/api-error";
 
 export default function LearningCatalogPage() {
   const router = useRouter();
@@ -55,13 +57,27 @@ export default function LearningCatalogPage() {
   const [durationHours, setDurationHours] = useState("10");
 
   const { data: catRes } = useGetCourseCategoriesQuery();
-  const { data: coursesRes, isLoading } = useGetCoursesQuery({
+  const {
+    data: coursesRes,
+    isLoading,
+    isError,
+    error: coursesError,
+    refetch,
+  } = useGetCoursesQuery({
     page: 1,
     per_page: 24,
     search,
     level,
     category,
   });
+
+  useEffect(() => {
+    if (isError) {
+      notify.error(
+        getApiErrorMessage(coursesError, "Gagal memuat katalog course. Silakan coba muat ulang."),
+      );
+    }
+  }, [isError, coursesError]);
 
   const [createCourse, { isLoading: isCreating }] = useCreateCourseMutation();
   const [enrollCourse, { isLoading: isEnrolling }] = useEnrollCourseMutation();
@@ -71,22 +87,36 @@ export default function LearningCatalogPage() {
 
   const handleCreateCourse = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await createCourse({
-      title,
-      category_id: categoryId || undefined,
-      description,
-      level: courseLevel,
-      duration_hours: Number(durationHours) || 8,
-    }).unwrap();
-    setTitle("");
-    setDescription("");
-    setCreateOpen(false);
-    router.push(`/learning/${res.data.slug}`);
+    if (!title.trim()) {
+      notify.warning("Judul course wajib diisi.");
+      return;
+    }
+    try {
+      const res = await createCourse({
+        title: title.trim(),
+        category_id: categoryId || undefined,
+        description: description.trim(),
+        level: courseLevel,
+        duration_hours: Number(durationHours) || 8,
+      }).unwrap();
+      notify.success("Course baru berhasil dibuat!");
+      setTitle("");
+      setDescription("");
+      setCreateOpen(false);
+      router.push(`/learning/${res.data.slug}`);
+    } catch (err: unknown) {
+      notify.error(getApiErrorMessage(err, "Gagal membuat course baru. Silakan coba lagi."));
+    }
   };
 
   const handleEnroll = async (courseId: string, slug: string) => {
-    await enrollCourse(courseId).unwrap();
-    router.push(`/learning/${slug}`);
+    try {
+      await enrollCourse(courseId).unwrap();
+      notify.success("Berhasil mendaftar ke course! Selamat belajar.");
+      router.push(`/learning/${slug}`);
+    } catch (err: unknown) {
+      notify.error(getApiErrorMessage(err, "Gagal mendaftar ke course. Silakan coba lagi."));
+    }
   };
 
   return (
@@ -127,7 +157,7 @@ export default function LearningCatalogPage() {
                       <select
                         value={categoryId}
                         onChange={(e) => setCategoryId(e.target.value)}
-                        className="flex h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
+                        className="flex h-10 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
                       >
                         <option value="">Pilih Kategori</option>
                         {categories.map((c) => (
@@ -140,7 +170,7 @@ export default function LearningCatalogPage() {
                       <select
                         value={courseLevel}
                         onChange={(e) => setCourseLevel(e.target.value)}
-                        className="flex h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
+                        className="flex h-10 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
                       >
                         <option value="beginner">Pemula (Beginner)</option>
                         <option value="intermediate">Menengah (Intermediate)</option>
@@ -163,7 +193,7 @@ export default function LearningCatalogPage() {
                       rows={3}
                       value={description}
                       onChange={(e) => setDescription(e.target.value)}
-                      className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm"
+                      className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm"
                     />
                   </div>
                   <div className="flex justify-end gap-2 pt-2">
@@ -194,7 +224,7 @@ export default function LearningCatalogPage() {
         <select
           value={category}
           onChange={(e) => setCategory(e.target.value)}
-          className="h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-primary)]"
+          className="h-10 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-primary)]"
         >
           <option value="all">Semua Kategori</option>
           {categories.map((c) => (
@@ -204,7 +234,7 @@ export default function LearningCatalogPage() {
         <select
           value={level}
           onChange={(e) => setLevel(e.target.value)}
-          className="h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-primary)]"
+          className="h-10 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-primary)]"
         >
           <option value="all">Semua Level</option>
           <option value="beginner">Beginner</option>
@@ -225,12 +255,20 @@ export default function LearningCatalogPage() {
             </Card>
           ))}
         </div>
+      ) : isError ? (
+        <Card className="flex items-center justify-between gap-4 p-5 text-sm text-[#DC2626]">
+          <span>
+            {getApiErrorMessage(coursesError, "Gagal memuat katalog course. Silakan coba muat ulang.")}
+          </span>
+          <Button variant="outline" size="sm" onClick={() => refetch()}>
+            Muat Ulang
+          </Button>
+        </Card>
       ) : (
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {courses.map((course) => (
             <Card key={course.id} className="flex flex-col justify-between overflow-hidden">
               <div>
-                <div className="genmatika-gradient h-2 w-full" />
                 <div className="p-5">
                   <div className="flex items-center justify-between gap-2">
                     <Badge variant="info">{course.category_name || "AI & TIK"}</Badge>
@@ -282,9 +320,9 @@ export default function LearningCatalogPage() {
                           {Math.round(course.progress_percentage)}%
                         </span>
                       </div>
-                      <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                      <div className="h-2 w-full overflow-hidden rounded-sm bg-slate-100 dark:bg-slate-800">
                         <div
-                          className="h-full rounded-full bg-[#159B79] transition-all"
+                          className="h-full rounded-sm bg-[#159B79] transition-all"
                           style={{ width: `${Math.min(100, course.progress_percentage)}%` }}
                         />
                       </div>

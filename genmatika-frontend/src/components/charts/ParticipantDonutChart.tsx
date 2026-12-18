@@ -78,7 +78,7 @@ export function ParticipantDonutChart({ data }: ParticipantDonutChartProps) {
         {data.map((item, idx) => (
           <div
             key={item.segment}
-            className="flex items-center justify-between rounded-lg border border-[var(--border-subtle)] px-2.5 py-2"
+            className="flex items-center justify-between rounded border border-[var(--border-subtle)] px-2.5 py-2"
           >
             <span className="flex items-center gap-2 truncate text-[var(--text-secondary)]">
               <span

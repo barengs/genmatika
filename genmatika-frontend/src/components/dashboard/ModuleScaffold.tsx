@@ -55,7 +55,7 @@ export function ModuleScaffold({
             <CardTitle>Kontrak Endpoint Backend Rust</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            <div className="space-y-2 rounded-lg bg-[#0B2857] p-4 font-mono text-xs text-slate-200">
+            <div className="space-y-2 rounded bg-[#0B2857] p-4 font-mono text-xs text-slate-200">
               {endpoints.map((ep) => (
                 <div key={ep} className="truncate">
                   {ep}

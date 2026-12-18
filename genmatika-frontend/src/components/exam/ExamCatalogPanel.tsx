@@ -23,6 +23,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useGetExamsQuery, useStartExamMutation } from "@/store/api/baseApi";
 import { getApiErrorMessage } from "@/lib/api-error";
+import { notify } from "@/lib/notify";
 import {
   EXAM_TYPE_LABELS,
   examStatusVariant,
@@ -38,7 +39,7 @@ export function ExamCatalogPanel() {
   const [startingId, setStartingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const { data, isLoading, isFetching, refetch } = useGetExamsQuery({
+  const { data, isLoading, isFetching, isError, error: queryError, refetch } = useGetExamsQuery({
     page: 1,
     per_page: 50,
     search,
@@ -48,14 +49,21 @@ export function ExamCatalogPanel() {
 
   const exams = (data?.data ?? []).filter((exam) => exam.status === "published");
 
-  const handleStart = async (examId: string) => {
+  const handleStart = async (examId: string, isResume: boolean) => {
     setError(null);
     setStartingId(examId);
     try {
       const res = await startExam(examId).unwrap();
+      notify.success(
+        isResume
+          ? "Melanjutkan sesi CBT aktif Anda."
+          : "Sesi CBT berhasil dimulai. Selamat mengerjakan!",
+      );
       router.push(`/exam/${res.data.session_id}`);
     } catch (err) {
-      setError(getApiErrorMessage(err, "Gagal memulai sesi CBT."));
+      const msg = getApiErrorMessage(err, "Gagal memulai sesi CBT. Silakan coba lagi.");
+      setError(msg);
+      notify.error(msg);
       setStartingId(null);
     }
   };
@@ -76,7 +84,7 @@ export function ExamCatalogPanel() {
           <select
             value={examType}
             onChange={(e) => setExamType(e.target.value)}
-            className="h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-primary)]"
+            className="h-10 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-primary)]"
           >
             <option value="all">Semua Jenis Ujian</option>
             <option value="tryout">Tryout</option>
@@ -91,10 +99,16 @@ export function ExamCatalogPanel() {
         </CardContent>
       </Card>
 
-      {error && (
-        <div className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{error}</span>
+      {(error || isError) && (
+        <div className="flex items-start gap-2.5 rounded border border-[var(--border-subtle)] bg-slate-50 px-4 py-3 text-sm text-red-700 dark:bg-slate-900/50 dark:text-red-300">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#DC2626]" />
+          <span>
+            {error ||
+              getApiErrorMessage(
+                queryError,
+                "Gagal memuat katalog ujian. Coba muat ulang beberapa saat lagi.",
+              )}
+          </span>
         </div>
       )}
 
@@ -129,7 +143,6 @@ export function ExamCatalogPanel() {
             const isStarting = startingId === exam.id;
             return (
               <Card key={exam.id} className="flex flex-col overflow-hidden">
-                <div className="genmatika-gradient h-1.5 w-full" />
                 <CardContent className="flex flex-1 flex-col p-5">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant="info">{EXAM_TYPE_LABELS[exam.exam_type] ?? exam.exam_type}</Badge>
@@ -152,19 +165,19 @@ export function ExamCatalogPanel() {
                   </p>
 
                   <div className="mt-4 grid grid-cols-2 gap-2 text-xs">
-                    <div className="flex items-center gap-1.5 rounded-lg bg-[var(--bg-page)] px-2.5 py-1.5 text-[var(--text-secondary)]">
+                    <div className="flex items-center gap-1.5 rounded bg-[var(--bg-page)] px-2.5 py-1.5 text-[var(--text-secondary)]">
                       <Timer className="h-3.5 w-3.5 text-[#1688D4]" />
                       {exam.duration_minutes} menit
                     </div>
-                    <div className="flex items-center gap-1.5 rounded-lg bg-[var(--bg-page)] px-2.5 py-1.5 text-[var(--text-secondary)]">
+                    <div className="flex items-center gap-1.5 rounded bg-[var(--bg-page)] px-2.5 py-1.5 text-[var(--text-secondary)]">
                       <Target className="h-3.5 w-3.5 text-[#159B79]" />
                       Lulus {formatScore(exam.passing_score)}
                     </div>
-                    <div className="flex items-center gap-1.5 rounded-lg bg-[var(--bg-page)] px-2.5 py-1.5 text-[var(--text-secondary)]">
+                    <div className="flex items-center gap-1.5 rounded bg-[var(--bg-page)] px-2.5 py-1.5 text-[var(--text-secondary)]">
                       <ClipboardCheck className="h-3.5 w-3.5 text-[#7546B8]" />
                       {exam.questions_count} soal • {formatScore(exam.total_points)} poin
                     </div>
-                    <div className="flex items-center gap-1.5 rounded-lg bg-[var(--bg-page)] px-2.5 py-1.5 text-[var(--text-secondary)]">
+                    <div className="flex items-center gap-1.5 rounded bg-[var(--bg-page)] px-2.5 py-1.5 text-[var(--text-secondary)]">
                       <RefreshCw className="h-3.5 w-3.5 text-[#FF9418]" />
                       {exam.attempts_used}/{exam.max_attempts} percobaan
                     </div>
@@ -206,7 +219,7 @@ export function ExamCatalogPanel() {
                     variant={isActiveResume ? "cta" : "default"}
                     className="w-full"
                     disabled={attemptsExhausted || isStarting}
-                    onClick={() => handleStart(exam.id)}
+                    onClick={() => handleStart(exam.id, isActiveResume)}
                   >
                     {isStarting ? (
                       <Loader2 className="h-4 w-4 animate-spin" />

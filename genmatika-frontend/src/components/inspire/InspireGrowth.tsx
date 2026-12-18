@@ -17,13 +17,14 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import {
   useCreateReflectionMutation,
   useGetChallengesQuery,
   useGetMyAchievementsQuery,
   useGetReflectionsQuery,
 } from "@/store/api/baseApi";
+import { getApiErrorMessage } from "@/lib/api-error";
+import { notify } from "@/lib/notify";
 import { formatShortDate } from "@/lib/utils";
 
 const MOODS = ["senang", "bangga", "penasaran", "lelah", "bersyukur"];
@@ -52,20 +53,27 @@ export function InspireGrowth() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!content.trim()) {
+      notify.warning("Catatan refleksi tidak boleh kosong.");
+      return;
+    }
     setError(null);
     try {
       const res = await createReflection({
         challenge_id: reflectionChallenge || undefined,
-        content,
+        content: content.trim(),
         mood_tag: mood,
       }).unwrap();
-      setNotice(`Refleksi tersimpan. +${res.data.points_awarded} poin untuk Anda!`);
+      const msg = `Refleksi tersimpan. +${res.data.points_awarded} poin untuk Anda!`;
+      setNotice(msg);
+      notify.success(msg);
       setContent("");
       setReflectionChallenge(null);
       setReflectionOpen(false);
     } catch (err) {
-      const apiErr = err as { data?: { message?: string } };
-      setError(apiErr?.data?.message || "Gagal menyimpan refleksi.");
+      const msg = getApiErrorMessage(err, "Gagal menyimpan refleksi. Silakan coba lagi.");
+      setError(msg);
+      notify.error(msg);
     }
   };
 
@@ -76,12 +84,16 @@ export function InspireGrowth() {
   return (
     <div className="space-y-5">
       {(notice || error) && (
-        <div className={`rounded-lg px-4 py-3 text-sm ${error ? "bg-red-50 text-[#DC2626] dark:bg-red-950/40" : "bg-[#159B79]/10 text-[#118265]"}`}>
+        <div
+          className={`rounded border border-[var(--border-subtle)] bg-slate-50 px-4 py-3 text-sm dark:bg-slate-900/50 ${
+            error ? "text-[#DC2626]" : "text-[#118265]"
+          }`}
+        >
           {error || notice}
         </div>
       )}
 
-      <Card className="border-[#7546B8]/40">
+      <Card className="border-[var(--border-subtle)]">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Trophy className="h-4 w-4 text-[#FF9418]" />
@@ -95,7 +107,7 @@ export function InspireGrowth() {
           ) : achievements ? (
             <>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="rounded-xl bg-[#0B2857] p-4 text-white">
+                <div className="rounded bg-[#0B2857] p-4 text-white">
                   <div className="flex items-center justify-between">
                     <span className="text-xs text-white/70">Total Poin</span>
                     <Star className="h-4 w-4 text-[#FF9418]" />
@@ -103,7 +115,7 @@ export function InspireGrowth() {
                   <div className="mt-2 text-2xl font-bold">{achievements.total_points}</div>
                   <div className="mt-1 text-[11px] text-white/60">{achievements.level_title}</div>
                 </div>
-                <div className="rounded-xl border border-[var(--border-subtle)] p-4">
+                <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
                   <div className="flex items-center justify-between">
                     <span className="text-xs text-[var(--text-secondary)]">Streak Saat Ini</span>
                     <Flame className="h-4 w-4 text-[#FF9418]" />
@@ -111,7 +123,7 @@ export function InspireGrowth() {
                   <div className="mt-2 text-2xl font-bold text-[var(--text-primary)]">{achievements.current_streak_days} hari</div>
                   <div className="mt-1 text-[11px] text-[var(--text-muted)]">Terpanjang {achievements.longest_streak_days} hari</div>
                 </div>
-                <div className="rounded-xl border border-[var(--border-subtle)] p-4">
+                <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
                   <div className="flex items-center justify-between">
                     <span className="text-xs text-[var(--text-secondary)]">Refleksi</span>
                     <PenLine className="h-4 w-4 text-[#1688D4]" />
@@ -119,7 +131,7 @@ export function InspireGrowth() {
                   <div className="mt-2 text-2xl font-bold text-[var(--text-primary)]">{achievements.reflection_count}</div>
                   <div className="mt-1 text-[11px] text-[var(--text-muted)]">Jurnal pribadi</div>
                 </div>
-                <div className="rounded-xl border border-[var(--border-subtle)] p-4">
+                <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
                   <div className="flex items-center justify-between">
                     <span className="text-xs text-[var(--text-secondary)]">Tantangan Selesai</span>
                     <Target className="h-4 w-4 text-[#159B79]" />
@@ -134,8 +146,8 @@ export function InspireGrowth() {
                   <span className="font-semibold text-[var(--text-secondary)]">Progres ke Level {achievements.level + 1}</span>
                   <span className="text-[var(--text-muted)]">{progress}%</span>
                 </div>
-                <div className="h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
-                  <div className="h-full rounded-full bg-gradient-to-r from-[#1688D4] to-[#7546B8]" style={{ width: `${progress}%` }} />
+                <div className="h-2 overflow-hidden rounded-sm bg-slate-200 dark:bg-slate-700">
+                  <div className="h-full rounded-sm bg-[#1688D4]" style={{ width: `${progress}%` }} />
                 </div>
               </div>
 
@@ -147,11 +159,11 @@ export function InspireGrowth() {
                   {achievements.achievements.map((badge) => (
                     <div
                       key={badge.id}
-                      className={`flex items-start gap-3 rounded-lg border p-3 ${
-                        badge.earned ? "border-[#159B79]/40 bg-[#159B79]/5" : "border-[var(--border-subtle)] opacity-60"
+                      className={`flex items-start gap-3 rounded border border-[var(--border-subtle)] p-3 ${
+                        badge.earned ? "bg-[var(--bg-card)]" : "bg-slate-50 opacity-60 dark:bg-slate-900/50"
                       }`}
                     >
-                      <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${badge.earned ? "bg-[#FF9418]/15" : "bg-slate-200 dark:bg-slate-700"}`}>
+                      <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded ${badge.earned ? "bg-slate-100 dark:bg-slate-800" : "bg-slate-200 dark:bg-slate-700"}`}>
                         <Sparkles className={`h-4 w-4 ${badge.earned ? "text-[#FF9418]" : "text-[var(--text-muted)]"}`} />
                       </div>
                       <div className="min-w-0">
@@ -174,7 +186,7 @@ export function InspireGrowth() {
                 <h4 className="mb-2 text-xs font-semibold">Riwayat Poin Terbaru</h4>
                 <div className="flex flex-wrap gap-2">
                   {achievements.recent_points.slice(0, 8).map((p) => (
-                    <span key={p.id} className="rounded-md bg-slate-100 px-2 py-1 text-[11px] dark:bg-slate-800">
+                    <span key={p.id} className="rounded-sm border border-[var(--border-subtle)] bg-slate-50 px-2 py-1 text-[11px] dark:bg-slate-900/50">
                       <strong className="text-[#159B79]">+{p.points}</strong>{" "}
                       <span className="text-[var(--text-muted)]">{p.source_type.replace(/_/g, " ")}</span>
                     </span>
@@ -199,7 +211,7 @@ export function InspireGrowth() {
               <select
                 value={challengeFilter}
                 onChange={(e) => setChallengeFilter(e.target.value)}
-                className="h-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 text-xs"
+                className="h-9 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 text-xs"
               >
                 <option value="active">Aktif</option>
                 <option value="completed">Selesai</option>
@@ -209,7 +221,7 @@ export function InspireGrowth() {
             <CardContent className="space-y-3">
               {challenges.length === 0 && <p className="text-sm text-[var(--text-muted)]">Belum ada tantangan.</p>}
               {challenges.map((challenge) => (
-                <div key={challenge.id} className="rounded-xl border border-[var(--border-subtle)] p-4">
+                <div key={challenge.id} className="rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
                       <div className="flex items-center gap-2">
@@ -245,7 +257,7 @@ export function InspireGrowth() {
 
         <div className="space-y-3 lg:col-span-5">
           {reflectionOpen && (
-            <Card className="border-[#1688D4]/50">
+            <Card className="border-[var(--border-subtle)]">
               <CardHeader>
                 <CardTitle className="text-sm">
                   Tulis Refleksi{reflectionChallenge ? " — Tantangan" : " Baru"}
@@ -261,7 +273,7 @@ export function InspireGrowth() {
                       value={content}
                       onChange={(e) => setContent(e.target.value)}
                       placeholder="Apa yang Anda pelajari hari ini?"
-                      className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm"
+                      className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm"
                       required
                     />
                   </div>
@@ -273,7 +285,7 @@ export function InspireGrowth() {
                           key={m}
                           type="button"
                           onClick={() => setMood(m)}
-                          className={`rounded-md px-2 py-1 text-xs cursor-pointer ${mood === m ? "bg-[#1688D4] text-white" : "bg-slate-100 text-[var(--text-secondary)] dark:bg-slate-800"}`}
+                          className={`rounded-sm px-2 py-1 text-xs cursor-pointer ${mood === m ? "bg-[#1688D4] text-white" : "border border-[var(--border-subtle)] bg-slate-50 text-[var(--text-secondary)] dark:bg-slate-900/50"}`}
                         >
                           {m}
                         </button>
@@ -299,7 +311,7 @@ export function InspireGrowth() {
             <CardContent className="space-y-2">
               {reflections.length === 0 && <p className="text-sm text-[var(--text-muted)]">Belum ada refleksi. Mulai tulis satu hari ini!</p>}
               {reflections.map((r) => (
-                <div key={r.id} className="rounded-lg border border-[var(--border-subtle)] p-3">
+                <div key={r.id} className="rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] text-[var(--text-muted)]">{formatShortDate(r.created_at)}</span>
                     <div className="flex items-center gap-1.5">

@@ -12,6 +12,8 @@ import {
   useReviewEssayDraftMutation,
 } from "@/store/api/baseApi";
 import { formatShortDate } from "@/lib/utils";
+import { getApiErrorMessage } from "@/lib/api-error";
+import { notify } from "@/lib/notify";
 
 export function EssayGraderPanel() {
   const [status, setStatus] = useState("all");
@@ -40,15 +42,16 @@ export function EssayGraderPanel() {
         exam_session_id: sessionId || undefined,
         question_id: questionId || undefined,
       }).unwrap();
-      setNotice(
-        `Draf ${res.data.status === "ready" ? "siap ditinjau" : "masih diproses"} — skor saran: ${res.data.suggested_score ?? "-"}`,
-      );
+      const msg = `Draf ${res.data.status === "ready" ? "siap ditinjau" : "masih diproses"} — skor saran: ${res.data.suggested_score ?? "-"}`;
+      setNotice(msg);
+      notify.success(msg);
       setSubmissionId("");
       setSessionId("");
       setQuestionId("");
     } catch (err) {
-      const apiErr = err as { data?: { message?: string } };
-      setError(apiErr?.data?.message || "Gagal membuat draf penilaian.");
+      const msg = getApiErrorMessage(err, "Gagal membuat draf penilaian.");
+      setError(msg);
+      notify.error(msg);
     }
   };
 
@@ -64,21 +67,24 @@ export function EssayGraderPanel() {
           feedback: feedback || undefined,
         },
       }).unwrap();
-      setNotice(decision === "approved" ? "Nilai final disetujui dan tersimpan." : "Draf ditolak.");
+      const msg = decision === "approved" ? "Nilai final disetujui dan tersimpan." : "Draf ditolak.";
+      setNotice(msg);
+      notify.success(msg);
       setReviewId(null);
       setFinalScore("");
       setFeedback("");
       setNote("");
     } catch (err) {
-      const apiErr = err as { data?: { message?: string } };
-      setError(apiErr?.data?.message || "Gagal menyimpan peninjauan.");
+      const msg = getApiErrorMessage(err, "Gagal menyimpan peninjauan.");
+      setError(msg);
+      notify.error(msg);
     }
   };
 
   return (
     <div className="space-y-5">
       {(error || notice) && (
-        <div className={`rounded-lg px-4 py-3 text-sm ${error ? "bg-red-50 text-[#DC2626] dark:bg-red-950/40" : "bg-[#159B79]/10 text-[#118265]"}`}>
+        <div className={`rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-3 text-sm ${error ? "text-[#DC2626]" : "text-[#159B79]"}`}>
           {error || notice}
         </div>
       )}
@@ -112,7 +118,7 @@ export function EssayGraderPanel() {
               </Button>
             </div>
             <p className="md:col-span-4 text-[11px] text-[var(--text-muted)]">
-              Isi ID Submission atau pasangan ID Sesi Ujian + ID Soal. Penilaian berjalan asynchronous melalui Loco Worker.
+              Isi ID Submission atau pasangan ID Sesi Ujian + ID Soal. Penilaian diproses otomatis di latar belakang.
             </p>
           </form>
         </CardContent>
@@ -126,7 +132,7 @@ export function EssayGraderPanel() {
           <select
             value={status}
             onChange={(e) => setStatus(e.target.value)}
-            className="h-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 text-xs"
+            className="h-9 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 text-xs"
           >
             <option value="all">Semua Status</option>
             <option value="pending">Pending</option>
@@ -138,7 +144,7 @@ export function EssayGraderPanel() {
         <CardContent className="space-y-3">
           {drafts.length === 0 && <p className="text-sm text-[var(--text-muted)]">Belum ada draf penilaian.</p>}
           {drafts.map((draft) => (
-            <div key={draft.id} className="rounded-xl border border-[var(--border-subtle)] p-4">
+            <div key={draft.id} className="rounded border border-[var(--border-subtle)] p-4">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <div className="flex items-center gap-2">
@@ -179,7 +185,7 @@ export function EssayGraderPanel() {
               {draft.rubric_breakdown.length > 0 && (
                 <div className="mt-2 grid gap-1.5 sm:grid-cols-3">
                   {draft.rubric_breakdown.map((row, idx) => (
-                    <div key={idx} className="rounded-lg bg-slate-50 p-2 text-[11px] dark:bg-slate-800/50">
+                    <div key={idx} className="rounded bg-slate-50 p-2 text-[11px] dark:bg-slate-800/50">
                       <div className="font-semibold text-[var(--text-primary)]">{row.criterion ?? "Kriteria"}</div>
                       <div className="text-[var(--text-muted)]">Skor {row.score ?? "-"} — {row.note ?? "-"}</div>
                     </div>
@@ -206,7 +212,7 @@ export function EssayGraderPanel() {
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-semibold">Umpan Balik untuk Siswa</label>
-                    <textarea rows={2} value={feedback} onChange={(e) => setFeedback(e.target.value)} className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2 text-sm" />
+                    <textarea rows={2} value={feedback} onChange={(e) => setFeedback(e.target.value)} className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2 text-sm" />
                   </div>
                   <div className="flex justify-end gap-2">
                     <Button variant="outline" size="sm" onClick={() => setReviewId(null)}>Batal</Button>

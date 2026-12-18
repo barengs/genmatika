@@ -9,6 +9,7 @@ import {
   BadgeCheck,
   CalendarDays,
   CheckCircle2,
+  Copy,
   Download,
   ExternalLink,
   FileText,
@@ -45,6 +46,7 @@ import {
 import { useAppSelector } from "@/store";
 import type { CertificateItem } from "@/lib/types";
 import { getApiErrorMessage } from "@/lib/api-error";
+import { notify } from "@/lib/notify";
 import { formatDateTimeId, formatScore, hasAnyRole } from "./examUtils";
 
 interface CertificatesPanelProps {
@@ -57,7 +59,7 @@ export function CertificatesPanel({ canManage }: CertificatesPanelProps) {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
 
-  const { data, isLoading, isFetching, isError, refetch } = useGetCertificatesQuery({
+  const { data, isLoading, isFetching, isError, error: queryError, refetch } = useGetCertificatesQuery({
     page,
     per_page: 9,
     search,
@@ -82,17 +84,38 @@ export function CertificatesPanel({ canManage }: CertificatesPanelProps) {
     setIssueOpen(true);
   };
 
+  const handleCopyCode = async (code: string) => {
+    try {
+      await navigator.clipboard.writeText(code);
+      notify.success("Kode verifikasi berhasil disalin.");
+    } catch (err) {
+      notify.error(getApiErrorMessage(err, "Gagal menyalin kode verifikasi."));
+    }
+  };
+
+  const handleCopyLink = async (code: string) => {
+    try {
+      const origin = typeof window !== "undefined" ? window.location.origin : "";
+      await navigator.clipboard.writeText(`${origin}/verify/${encodeURIComponent(code)}`);
+      notify.success("Tautan verifikasi publik berhasil disalin.");
+    } catch (err) {
+      notify.error(getApiErrorMessage(err, "Gagal menyalin tautan verifikasi."));
+    }
+  };
+
   const handleRevoke = async () => {
     if (!revokeTarget) return;
     setRevokeError(null);
     try {
       const res = await revokeCertificate(revokeTarget.id).unwrap();
-      setPanelMessage(
-        `Sertifikat ${res.data?.certificate_number ?? revokeTarget.certificate_number} berhasil dicabut.`,
-      );
+      const msg = `Sertifikat ${res.data?.certificate_number ?? revokeTarget.certificate_number} berhasil dicabut.`;
+      setPanelMessage(msg);
+      notify.success(msg);
       setRevokeTarget(null);
     } catch (err) {
-      setRevokeError(getApiErrorMessage(err, "Gagal mencabut sertifikat."));
+      const msg = getApiErrorMessage(err, "Gagal mencabut sertifikat. Silakan coba lagi.");
+      setRevokeError(msg);
+      notify.error(msg);
     }
   };
 
@@ -124,7 +147,7 @@ export function CertificatesPanel({ canManage }: CertificatesPanelProps) {
               setStatusFilter(e.target.value);
               setPage(1);
             }}
-            className="h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-primary)]"
+            className="h-10 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-primary)]"
           >
             <option value="all">Semua Status</option>
             <option value="valid">Aktif / Valid</option>
@@ -157,14 +180,14 @@ export function CertificatesPanel({ canManage }: CertificatesPanelProps) {
       </div>
 
       {panelMessage && (
-        <div className="flex items-start gap-2.5 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-950/40 dark:text-emerald-100">
-          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+        <div className="flex items-start gap-2.5 rounded border border-[var(--border-subtle)] bg-slate-50 px-4 py-3 text-sm text-[var(--text-primary)] dark:bg-slate-900/50">
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#159B79]" />
           <span className="flex-1">{panelMessage}</span>
           <button
             type="button"
             aria-label="Tutup pesan"
             onClick={() => setPanelMessage(null)}
-            className="rounded p-0.5 hover:bg-emerald-100 dark:hover:bg-emerald-900/40"
+            className="rounded p-0.5 text-[var(--text-muted)] hover:bg-slate-200/70 dark:hover:bg-slate-800"
           >
             <XCircle className="h-4 w-4" />
           </button>
@@ -172,9 +195,14 @@ export function CertificatesPanel({ canManage }: CertificatesPanelProps) {
       )}
 
       {isError && (
-        <div className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900 dark:border-red-500/30 dark:bg-red-950/40 dark:text-red-100">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>Gagal memuat daftar sertifikat. Coba muat ulang beberapa saat lagi.</span>
+        <div className="flex items-start gap-2.5 rounded border border-[var(--border-subtle)] bg-slate-50 px-4 py-3 text-sm text-red-700 dark:bg-slate-900/50 dark:text-red-300">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#DC2626]" />
+          <span>
+            {getApiErrorMessage(
+              queryError,
+              "Gagal memuat daftar sertifikat. Coba muat ulang beberapa saat lagi.",
+            )}
+          </span>
         </div>
       )}
 
@@ -225,6 +253,7 @@ export function CertificatesPanel({ canManage }: CertificatesPanelProps) {
               certificate={cert}
               canManage={canManage}
               onShowQr={() => setQrCertificate(cert)}
+              onCopyCode={() => void handleCopyCode(cert.verification_code)}
               onRequestRevoke={() => {
                 setRevokeError(null);
                 setRevokeTarget(cert);
@@ -272,14 +301,14 @@ export function CertificatesPanel({ canManage }: CertificatesPanelProps) {
                 </DialogDescription>
               </DialogHeader>
               <div className="space-y-4">
-                <div className="mx-auto flex h-60 w-60 items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-white p-3 shadow-inner">
+                <div className="mx-auto flex h-60 w-60 items-center justify-center rounded border border-[var(--border-subtle)] bg-white p-3 shadow-inner">
                   <img
                     src={qrCertificate.qr_svg_url}
                     alt={`QR verifikasi ${qrCertificate.verification_code}`}
                     className="h-full w-full object-contain"
                   />
                 </div>
-                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] p-3.5 text-xs">
+                <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-page)] p-3.5 text-xs">
                   <div className="font-semibold text-[var(--text-primary)]">
                     {qrCertificate.title}
                   </div>
@@ -292,11 +321,20 @@ export function CertificatesPanel({ canManage }: CertificatesPanelProps) {
                       {qrCertificate.certificate_number}
                     </span>
                   </div>
-                  <div className="text-[var(--text-muted)]">
-                    Kode Verifikasi:{" "}
-                    <span className="font-mono font-semibold text-[#1688D4]">
-                      {qrCertificate.verification_code}
+                  <div className="flex items-center justify-between gap-2 text-[var(--text-muted)]">
+                    <span>
+                      Kode Verifikasi:{" "}
+                      <span className="font-mono font-semibold text-[#1688D4]">
+                        {qrCertificate.verification_code}
+                      </span>
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyLink(qrCertificate.verification_code)}
+                      className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-[#1688D4] hover:bg-slate-200/70 dark:hover:bg-slate-800"
+                    >
+                      <Copy className="h-3 w-3" /> Salin Tautan
+                    </button>
                   </div>
                 </div>
                 <div className="flex flex-col gap-2 sm:flex-row">
@@ -333,21 +371,21 @@ export function CertificatesPanel({ canManage }: CertificatesPanelProps) {
                 </DialogDescription>
               </DialogHeader>
               <div className="space-y-4">
-                <div className="rounded-xl border border-red-200 bg-red-50 p-3.5 text-xs text-red-900 dark:border-red-500/30 dark:bg-red-950/40 dark:text-red-100">
+                <div className="rounded border border-[var(--border-subtle)] bg-slate-50 p-3.5 text-xs text-[var(--text-primary)] dark:bg-slate-900/50">
                   <div className="font-bold">{revokeTarget.title}</div>
-                  <div className="mt-1">Penerima: {revokeTarget.user_name}</div>
-                  <div>
+                  <div className="mt-1 text-[var(--text-secondary)]">Penerima: {revokeTarget.user_name}</div>
+                  <div className="text-[var(--text-secondary)]">
                     Nomor:{" "}
                     <span className="font-mono">{revokeTarget.certificate_number}</span>
                   </div>
-                  <div>
+                  <div className="text-[var(--text-secondary)]">
                     Kode Verifikasi:{" "}
                     <span className="font-mono">{revokeTarget.verification_code}</span>
                   </div>
                 </div>
                 {revokeError && (
-                  <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 dark:border-red-500/30 dark:bg-red-950/40 dark:text-red-200">
-                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <div className="flex items-start gap-2 rounded border border-[var(--border-subtle)] bg-slate-50 px-3 py-2 text-xs text-red-700 dark:bg-slate-900/50 dark:text-red-300">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#DC2626]" />
                     <span>{revokeError}</span>
                   </div>
                 )}
@@ -404,22 +442,17 @@ function CertificateCard({
   certificate,
   canManage,
   onShowQr,
+  onCopyCode,
   onRequestRevoke,
 }: {
   certificate: CertificateItem;
   canManage: boolean;
   onShowQr: () => void;
+  onCopyCode: () => void;
   onRequestRevoke: () => void;
 }) {
   return (
     <Card className="flex flex-col overflow-hidden">
-      <div
-        className={
-          certificate.is_valid
-            ? "h-1.5 w-full bg-gradient-to-r from-[#0B2857] via-[#1688D4] to-[#00D4FF]"
-            : "h-1.5 w-full bg-gradient-to-r from-[#7F1D1D] to-[#DC2626]"
-        }
-      />
       <CardContent className="flex flex-1 flex-col p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -442,7 +475,7 @@ function CertificateCard({
             type="button"
             onClick={onShowQr}
             title="Lihat QR verifikasi"
-            className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-white p-1 transition-transform hover:scale-105"
+            className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded border border-[var(--border-subtle)] bg-white p-1 transition-transform hover:scale-105"
           >
             <img
               src={certificate.qr_svg_url}
@@ -462,7 +495,7 @@ function CertificateCard({
           {certificate.description || "Sertifikat kompetensi resmi GENMATIKA."}
         </p>
 
-        <div className="mt-3 space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] p-3 text-xs">
+        <div className="mt-3 space-y-1.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-page)] p-3 text-xs">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[var(--text-muted)]">Penerima</span>
             <span className="max-w-[65%] truncate text-right font-semibold text-[var(--text-primary)]">
@@ -471,13 +504,23 @@ function CertificateCard({
           </div>
           <div className="flex items-center justify-between gap-2">
             <span className="text-[var(--text-muted)]">Kode Verifikasi</span>
-            <Link
-              href={`/verify/${encodeURIComponent(certificate.verification_code)}`}
-              target="_blank"
-              className="font-mono text-[11px] font-semibold text-[#1688D4] hover:underline"
-            >
-              {certificate.verification_code}
-            </Link>
+            <span className="inline-flex items-center gap-1">
+              <Link
+                href={`/verify/${encodeURIComponent(certificate.verification_code)}`}
+                target="_blank"
+                className="font-mono text-[11px] font-semibold text-[#1688D4] hover:underline"
+              >
+                {certificate.verification_code}
+              </Link>
+              <button
+                type="button"
+                onClick={onCopyCode}
+                title="Salin kode verifikasi"
+                className="rounded p-0.5 text-[var(--text-muted)] hover:bg-slate-200/70 hover:text-[var(--text-primary)] dark:hover:bg-slate-800"
+              >
+                <Copy className="h-3 w-3" />
+              </button>
+            </span>
           </div>
           {certificate.course_title && (
             <div className="flex items-center justify-between gap-2">
@@ -598,18 +641,24 @@ function IssueCertificateForm({
     e.preventDefault();
     setFormError(null);
     if (!resolvedUserId) {
-      setFormError("Pilih peserta atau masukkan User ID terlebih dahulu.");
+      const msg = "Pilih peserta atau masukkan User ID terlebih dahulu.";
+      setFormError(msg);
+      notify.warning(msg);
       return;
     }
     if (!courseId && !examId) {
-      setFormError("Sertifikat manual wajib dikaitkan dengan minimal satu course atau paket ujian.");
+      const msg = "Sertifikat manual wajib dikaitkan dengan minimal satu course atau paket ujian.";
+      setFormError(msg);
+      notify.warning(msg);
       return;
     }
     let numericScore: number | undefined;
     if (score.trim() !== "") {
       const parsed = Number(score);
       if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100) {
-        setFormError("Skor harus berada pada rentang 0 sampai 100.");
+        const msg = "Skor harus berada pada rentang 0 sampai 100.";
+        setFormError(msg);
+        notify.warning(msg);
         return;
       }
       numericScore = parsed;
@@ -624,21 +673,23 @@ function IssueCertificateForm({
         score: numericScore,
       }).unwrap();
       const issued = res.data;
-      onIssued(
-        issued
-          ? `Sertifikat ${issued.certificate_number} berhasil diterbitkan untuk ${issued.user_name}.`
-          : "Sertifikat berhasil diterbitkan.",
-      );
+      const successMsg = issued
+        ? `Sertifikat ${issued.certificate_number} berhasil diterbitkan untuk ${issued.user_name}.`
+        : "Sertifikat berhasil diterbitkan.";
+      notify.success(successMsg);
+      onIssued(successMsg);
     } catch (err) {
-      setFormError(getApiErrorMessage(err, "Gagal menerbitkan sertifikat manual."));
+      const msg = getApiErrorMessage(err, "Gagal menerbitkan sertifikat manual. Silakan coba lagi.");
+      setFormError(msg);
+      notify.error(msg);
     }
   };
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       {existingSuccess && (
-        <div className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-950/40 dark:text-emerald-100">
-          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+        <div className="flex items-start gap-2 rounded border border-[var(--border-subtle)] bg-slate-50 px-3 py-2 text-xs text-[var(--text-primary)] dark:bg-slate-900/50">
+          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#159B79]" />
           <span>{existingSuccess}</span>
         </div>
       )}
@@ -680,7 +731,7 @@ function IssueCertificateForm({
           <select
             value={userId}
             onChange={(e) => setUserId(e.target.value)}
-            className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-primary)]"
+            className="h-10 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-primary)]"
             disabled={usersFetching}
           >
             <option value="">
@@ -703,7 +754,7 @@ function IssueCertificateForm({
           <select
             value={courseId}
             onChange={(e) => setCourseId(e.target.value)}
-            className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-primary)]"
+            className="h-10 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-primary)]"
           >
             <option value="">— Tidak ada course —</option>
             {courses.map((course) => (
@@ -720,7 +771,7 @@ function IssueCertificateForm({
           <select
             value={examId}
             onChange={(e) => setExamId(e.target.value)}
-            className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-primary)]"
+            className="h-10 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-primary)]"
           >
             <option value="">— Tidak ada ujian —</option>
             {exams.map((exam) => (
@@ -759,7 +810,7 @@ function IssueCertificateForm({
           value={description}
           onChange={(e) => setDescription(e.target.value)}
           placeholder="Deskripsi kompetensi atau keterangan tambahan..."
-          className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm text-[var(--text-primary)]"
+          className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm text-[var(--text-primary)]"
           maxLength={500}
         />
       </div>
@@ -781,8 +832,8 @@ function IssueCertificateForm({
       </div>
 
       {formError && (
-        <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 dark:border-red-500/30 dark:bg-red-950/40 dark:text-red-200">
-          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+        <div className="flex items-start gap-2 rounded border border-[var(--border-subtle)] bg-slate-50 px-3 py-2 text-xs text-red-700 dark:bg-slate-900/50 dark:text-red-300">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#DC2626]" />
           <span>{formError}</span>
         </div>
       )}

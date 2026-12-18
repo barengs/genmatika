@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import type { ColumnDef } from "@tanstack/react-table";
@@ -39,6 +39,8 @@ import {
 } from "@/store/api/baseApi";
 import type { CsvImportReport, SchoolStudentItem } from "@/lib/types";
 import { downloadCsv, formatShortDate } from "@/lib/utils";
+import { notify } from "@/lib/notify";
+import { getApiErrorMessage } from "@/lib/api-error";
 
 const SAMPLE_CSV = `full_name,email,member_role,nisn_or_nip,phone
 Bima Sakti,bima.siswa@sekolah.sch.id,student,0081112233,081290001122
@@ -60,13 +62,31 @@ export default function SchoolDetailPage() {
   const [importReport, setImportReport] = useState<CsvImportReport | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
 
-  const { data: schoolRes, isError: schoolError } = useGetSchoolByIdQuery(schoolId);
+  const { data: schoolRes, isError: schoolError, error: schoolErr } = useGetSchoolByIdQuery(schoolId);
   const { data: classesRes, isLoading: classesLoading } = useGetSchoolClassesQuery(schoolId);
   const {
     data: studentsRes,
     isLoading: studentsLoading,
+    isError: studentsError,
+    error: studentsErr,
     refetch: refetchStudents,
   } = useGetSchoolStudentsQuery(schoolId);
+
+  useEffect(() => {
+    if (schoolError) {
+      notify.error(
+        getApiErrorMessage(schoolErr, "Anda tidak memiliki akses ke data sekolah ini."),
+      );
+    }
+  }, [schoolError, schoolErr]);
+
+  useEffect(() => {
+    if (studentsError) {
+      notify.error(
+        getApiErrorMessage(studentsErr, "Gagal memuat daftar anggota sekolah. Silakan coba muat ulang."),
+      );
+    }
+  }, [studentsError, studentsErr]);
 
   const [createClass, { isLoading: isCreatingClass }] = useCreateSchoolClassMutation();
   const [importCsv, { isLoading: isImporting }] = useImportSchoolUsersCsvMutation();
@@ -75,25 +95,42 @@ export default function SchoolDetailPage() {
   const classes = classesRes?.data ?? [];
   const members = studentsRes?.data ?? [];
 
-  const handleCopyCode = (code: string) => {
-    navigator.clipboard?.writeText(code);
-    setCopiedCode(code);
-    setTimeout(() => setCopiedCode(null), 2000);
+  const handleCopyCode = async (code: string) => {
+    try {
+      if (!navigator.clipboard) {
+        notify.warning("Browser tidak mendukung penyalinan otomatis. Silakan salin secara manual.");
+        return;
+      }
+      await navigator.clipboard.writeText(code);
+      setCopiedCode(code);
+      notify.success(`Kode kelas ${code} berhasil disalin!`);
+      setTimeout(() => setCopiedCode(null), 2000);
+    } catch {
+      notify.error("Gagal menyalin kode kelas. Silakan salin secara manual.");
+    }
   };
 
   const handleCreateClass = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!className.trim()) return;
-    await createClass({
-      schoolId,
-      body: {
-        name: className.trim(),
-        grade_level: gradeLevel,
-        academic_year: academicYear,
-      },
-    }).unwrap();
-    setClassName("");
-    setClassDialogOpen(false);
+    if (!className.trim()) {
+      notify.warning("Nama kelas wajib diisi.");
+      return;
+    }
+    try {
+      await createClass({
+        schoolId,
+        body: {
+          name: className.trim(),
+          grade_level: gradeLevel,
+          academic_year: academicYear,
+        },
+      }).unwrap();
+      notify.success(`Kelas "${className.trim()}" berhasil dibuat!`);
+      setClassName("");
+      setClassDialogOpen(false);
+    } catch (err: unknown) {
+      notify.error(getApiErrorMessage(err, "Gagal membuat kelas baru. Silakan coba lagi."));
+    }
   };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -103,7 +140,11 @@ export default function SchoolDetailPage() {
     reader.onload = () => {
       if (typeof reader.result === "string") {
         setCsvContent(reader.result);
+        notify.info(`Berkas "${file.name}" berhasil dimuat dan siap diimpor.`);
       }
+    };
+    reader.onerror = () => {
+      notify.error("Gagal membaca berkas CSV. Pastikan format berkas sudah benar.");
     };
     reader.readAsText(file);
   };
@@ -112,6 +153,10 @@ export default function SchoolDetailPage() {
     e.preventDefault();
     setImportError(null);
     setImportReport(null);
+    if (!csvContent.trim()) {
+      notify.warning("Data CSV tidak boleh kosong.");
+      return;
+    }
     try {
       const res = await importCsv({
         schoolId,
@@ -119,9 +164,19 @@ export default function SchoolDetailPage() {
         class_id: selectedClassId || undefined,
       }).unwrap();
       setImportReport(res.data);
+      if (res.data.failed_rows.length > 0) {
+        notify.warning(
+          `Import selesai: ${res.data.imported_count} akun baru, ${res.data.linked_existing_count} ditautkan, ${res.data.failed_rows.length} baris dilewati.`,
+        );
+      } else {
+        notify.success(
+          `Import berhasil: ${res.data.imported_count} akun baru dan ${res.data.linked_existing_count} akun ditautkan.`,
+        );
+      }
     } catch (err: unknown) {
-      const apiErr = err as { data?: { message?: string } };
-      setImportError(apiErr?.data?.message || "Import CSV gagal diproses.");
+      const msg = getApiErrorMessage(err, "Import CSV gagal diproses. Mohon periksa format data Anda.");
+      setImportError(msg);
+      notify.error(msg);
     }
   };
 
@@ -194,9 +249,12 @@ export default function SchoolDetailPage() {
           </Link>
         </Button>
         <Card className="p-8 text-center">
-          <h2 className="text-lg font-bold text-[#DC2626]">Akses Sekolah Ditolak (SchoolScope)</h2>
+          <h2 className="text-lg font-bold text-[#DC2626]">Akses Sekolah Ditolak</h2>
           <p className="mt-1 text-sm text-[var(--text-muted)]">
-            Anda hanya dapat mengelola sekolah yang terafiliasi dengan akun Anda.
+            {getApiErrorMessage(
+              schoolErr,
+              "Anda hanya dapat mengelola sekolah yang terafiliasi dengan akun Anda.",
+            )}
           </p>
         </Card>
       </div>
@@ -256,7 +314,7 @@ export default function SchoolDetailPage() {
                     <select
                       value={gradeLevel}
                       onChange={(e) => setGradeLevel(e.target.value)}
-                      className="flex h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
+                      className="flex h-10 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
                     >
                       <option value="X">Kelas X</option>
                       <option value="XI">Kelas XI</option>
@@ -301,7 +359,7 @@ export default function SchoolDetailPage() {
               key={item.id}
               type="button"
               onClick={() => setTab(item.id as typeof tab)}
-              className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-2 rounded px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
                 active
                   ? "bg-[#0B2857] text-white"
                   : "bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-slate-100 dark:hover:bg-slate-800"
@@ -338,7 +396,7 @@ export default function SchoolDetailPage() {
                   </Badge>
                 </div>
 
-                <div className="mt-4 flex items-center justify-between rounded-lg border border-dashed border-[var(--border-subtle)] bg-slate-50 px-3 py-2 dark:bg-slate-900/50">
+                <div className="mt-4 flex items-center justify-between rounded border border-[var(--border-subtle)] bg-slate-50 px-3 py-2 dark:bg-slate-900/50">
                   <div>
                     <div className="text-[10px] uppercase text-[var(--text-muted)]">
                       Kode Gabung Kelas
@@ -376,6 +434,7 @@ export default function SchoolDetailPage() {
           columns={memberColumns}
           data={members}
           isLoading={studentsLoading}
+          isError={studentsError}
           onRetry={() => refetchStudents()}
           exportFilename={`anggota-${school?.npsn || "sekolah"}.csv`}
           exportHeaders={["Nama", "Email", "Peran", "NISN/NIP", "Status"]}
@@ -396,7 +455,7 @@ export default function SchoolDetailPage() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() =>
+                onClick={() => {
                   downloadCsv(
                     "template-import-genmatika.csv",
                     ["full_name", "email", "member_role", "nisn_or_nip", "phone"],
@@ -404,8 +463,9 @@ export default function SchoolDetailPage() {
                       ["Bima Sakti", "bima@sekolah.sch.id", "student", "0081112233", "0812345678"],
                       ["Agus Hermawan", "agus@sekolah.sch.id", "mentor", "19880102", "0812987654"],
                     ],
-                  )
-                }
+                  );
+                  notify.success("Template CSV berhasil diunduh.");
+                }}
               >
                 <Download className="h-3.5 w-3.5" />
                 Unduh Template
@@ -422,7 +482,7 @@ export default function SchoolDetailPage() {
                       type="file"
                       accept=".csv,text/csv"
                       onChange={handleFileUpload}
-                      className="block w-full text-xs text-[var(--text-secondary)] file:mr-3 file:rounded-md file:border-0 file:bg-[#1688D4]/10 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#1688D4]"
+                      className="block w-full text-xs text-[var(--text-secondary)] file:mr-3 file:rounded-sm file:border-0 file:bg-[#1688D4]/10 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#1688D4]"
                     />
                   </div>
                   <div>
@@ -432,7 +492,7 @@ export default function SchoolDetailPage() {
                     <select
                       value={selectedClassId}
                       onChange={(e) => setSelectedClassId(e.target.value)}
-                      className="flex h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs"
+                      className="flex h-9 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs"
                     >
                       <option value="">— Hanya tautkan ke sekolah —</option>
                       {classes.map((c) => (
@@ -450,12 +510,12 @@ export default function SchoolDetailPage() {
                     rows={7}
                     value={csvContent}
                     onChange={(e) => setCsvContent(e.target.value)}
-                    className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 font-mono text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[#1688D4]"
+                    className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 font-mono text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[#1688D4]"
                   />
                 </div>
 
                 {importError && (
-                  <div className="rounded-lg bg-red-50 px-3 py-2 text-xs text-[#DC2626]">
+                  <div className="rounded border border-[var(--border-subtle)] bg-slate-50 px-3 py-2 text-xs text-[#DC2626] dark:bg-slate-900/50">
                     {importError}
                   </div>
                 )}
@@ -480,21 +540,21 @@ export default function SchoolDetailPage() {
               {importReport ? (
                 <div className="space-y-4">
                   <div className="grid grid-cols-3 gap-2.5 text-center">
-                    <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800">
+                    <div className="rounded border border-[var(--border-subtle)] bg-slate-50 p-3 dark:bg-slate-900/50">
                       <div className="text-lg font-bold">{importReport.total_rows}</div>
                       <div className="text-[11px] text-[var(--text-muted)]">Total Baris</div>
                     </div>
-                    <div className="rounded-lg bg-[#159B79]/10 p-3 text-[#159B79]">
+                    <div className="rounded border border-[var(--border-subtle)] bg-slate-50 p-3 text-[#159B79] dark:bg-slate-900/50">
                       <div className="text-lg font-bold">{importReport.imported_count}</div>
                       <div className="text-[11px]">Akun Baru</div>
                     </div>
-                    <div className="rounded-lg bg-[#1688D4]/10 p-3 text-[#1688D4]">
+                    <div className="rounded border border-[var(--border-subtle)] bg-slate-50 p-3 text-[#1688D4] dark:bg-slate-900/50">
                       <div className="text-lg font-bold">{importReport.linked_existing_count}</div>
                       <div className="text-[11px]">Ditautkan</div>
                     </div>
                   </div>
                   {importReport.failed_rows.length > 0 && (
-                    <div className="space-y-1.5 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-[#DC2626]">
+                    <div className="space-y-1.5 rounded border border-[var(--border-subtle)] bg-slate-50 p-3 text-xs text-[#DC2626] dark:bg-slate-900/50">
                       <div className="font-semibold">
                         {importReport.failed_rows.length} baris dilewati:
                       </div>
@@ -510,7 +570,7 @@ export default function SchoolDetailPage() {
                 <p className="text-xs text-[var(--text-muted)]">
                   Unggah atau tempel data CSV lalu klik &ldquo;Proses Import CSV&rdquo;. Akun baru
                   mendapatkan kata sandi awal aman (<code>Genmatika2026!</code>) dan otomatis
-                  terhubung ke SchoolScope sekolah ini.
+                  terhubung ke sekolah ini.
                 </p>
               )}
             </CardContent>

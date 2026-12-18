@@ -28,6 +28,8 @@ import {
   useUpdateJobMutation,
 } from "@/store/api/baseApi";
 import type { TableQueryParams } from "@/lib/types";
+import { getApiErrorMessage } from "@/lib/api-error";
+import { notify } from "@/lib/notify";
 import { formatShortDate } from "@/lib/utils";
 
 interface Props {
@@ -104,17 +106,26 @@ export function JobBoardPanel({ isRecruiter, canApply }: Props) {
     setNotice(null);
     try {
       await applyToJob({ id: selectedId, body: { cover_note: coverNote } }).unwrap();
-      setNotice("Lamaran berhasil dikirim menggunakan profil GENMATIKA Anda.");
+      const successMsg = "Lamaran berhasil dikirim menggunakan profil GENMATIKA Anda.";
+      setNotice(successMsg);
+      notify.success(successMsg);
       setCoverNote("");
       setSelectedId(null);
     } catch (err) {
-      const apiErr = err as { data?: { message?: string } };
-      setError(apiErr?.data?.message || "Gagal mengirim lamaran.");
+      const msg = getApiErrorMessage(err, "Gagal mengirim lamaran. Silakan coba lagi.");
+      setError(msg);
+      notify.error(msg);
     }
   };
 
   const handleCreateJob = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!jobForm.company_name.trim() || !jobForm.title.trim() || !jobForm.location.trim()) {
+      const warnMsg = "Nama perusahaan, judul lowongan, dan lokasi wajib diisi.";
+      setError(warnMsg);
+      notify.warning(warnMsg);
+      return;
+    }
     setError(null);
     try {
       await createJob({
@@ -130,7 +141,9 @@ export function JobBoardPanel({ isRecruiter, canApply }: Props) {
         deadline_at: jobForm.deadline_at ? new Date(jobForm.deadline_at).toISOString() : undefined,
       }).unwrap();
       setCreateOpen(false);
-      setNotice("Lowongan berhasil dipublikasikan.");
+      const successMsg = "Lowongan berhasil dipublikasikan.";
+      setNotice(successMsg);
+      notify.success(successMsg);
       setJobForm({
         company_name: "",
         industry_sector: "Teknologi",
@@ -144,15 +157,16 @@ export function JobBoardPanel({ isRecruiter, canApply }: Props) {
         deadline_at: "",
       });
     } catch (err) {
-      const apiErr = err as { data?: { message?: string } };
-      setError(apiErr?.data?.message || "Gagal mempublikasikan lowongan.");
+      const msg = getApiErrorMessage(err, "Gagal mempublikasikan lowongan. Silakan coba lagi.");
+      setError(msg);
+      notify.error(msg);
     }
   };
 
   return (
     <div className="space-y-5">
       {(error || notice) && (
-        <div className={`rounded-lg px-4 py-3 text-sm ${error ? "bg-red-50 text-[#DC2626] dark:bg-red-950/40" : "bg-[#159B79]/10 text-[#118265]"}`}>
+        <div className={`rounded border border-[var(--border-subtle)] bg-slate-50 px-4 py-3 text-sm dark:bg-slate-900/50 ${error ? "text-[#DC2626]" : "text-[#118265]"}`}>
           {error || notice}
         </div>
       )}
@@ -167,8 +181,10 @@ export function JobBoardPanel({ isRecruiter, canApply }: Props) {
             key={item.key}
             type="button"
             onClick={() => setTab(item.key)}
-            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold cursor-pointer ${
-              tab === item.key ? "bg-[#0B2857] text-white" : "bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-slate-100"
+            className={`inline-flex cursor-pointer items-center gap-2 rounded px-4 py-2 text-xs font-semibold transition-colors ${
+              tab === item.key
+                ? "bg-[#0B2857] text-white"
+                : "border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-slate-100 dark:hover:bg-slate-800/60"
             }`}
           >
             <item.icon className="h-4 w-4" /> {item.label}
@@ -182,7 +198,7 @@ export function JobBoardPanel({ isRecruiter, canApply }: Props) {
       </div>
 
       {createOpen && isRecruiter && (
-        <Card className="border-[#FF9418]/50">
+        <Card>
           <CardHeader><CardTitle>Pasang Lowongan Baru</CardTitle></CardHeader>
           <CardContent>
             <form onSubmit={handleCreateJob} className="space-y-3">
@@ -205,13 +221,13 @@ export function JobBoardPanel({ isRecruiter, canApply }: Props) {
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold">Tipe Pekerjaan</label>
-                  <select value={jobForm.job_type} onChange={(e) => setJobForm({ ...jobForm, job_type: e.target.value })} className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm">
+                  <select value={jobForm.job_type} onChange={(e) => setJobForm({ ...jobForm, job_type: e.target.value })} className="h-10 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm">
                     {Object.entries(JOB_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                   </select>
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold">Mode Kerja</label>
-                  <select value={jobForm.work_mode} onChange={(e) => setJobForm({ ...jobForm, work_mode: e.target.value })} className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm">
+                  <select value={jobForm.work_mode} onChange={(e) => setJobForm({ ...jobForm, work_mode: e.target.value })} className="h-10 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm">
                     {Object.entries(WORK_MODES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                   </select>
                 </div>
@@ -226,7 +242,7 @@ export function JobBoardPanel({ isRecruiter, canApply }: Props) {
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold">Deskripsi</label>
-                <textarea rows={3} value={jobForm.description} onChange={(e) => setJobForm({ ...jobForm, description: e.target.value })} className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm" />
+                <textarea rows={3} value={jobForm.description} onChange={(e) => setJobForm({ ...jobForm, description: e.target.value })} className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm" />
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold">Keahlian Diminta (pisah koma)</label>
@@ -249,11 +265,11 @@ export function JobBoardPanel({ isRecruiter, canApply }: Props) {
           <div className="space-y-3 lg:col-span-7">
             <div className="grid gap-2 sm:grid-cols-3">
               <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari posisi atau perusahaan..." />
-              <select value={jobType} onChange={(e) => setJobType(e.target.value)} className="h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm">
+              <select value={jobType} onChange={(e) => setJobType(e.target.value)} className="h-10 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm">
                 <option value="">Semua Tipe</option>
                 {Object.entries(JOB_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
-              <select value={workMode} onChange={(e) => setWorkMode(e.target.value)} className="h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm">
+              <select value={workMode} onChange={(e) => setWorkMode(e.target.value)} className="h-10 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm">
                 <option value="">Semua Mode</option>
                 {Object.entries(WORK_MODES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
@@ -264,7 +280,11 @@ export function JobBoardPanel({ isRecruiter, canApply }: Props) {
                 key={job.id}
                 type="button"
                 onClick={() => setSelectedId(job.id)}
-                className={`w-full rounded-xl border p-4 text-left transition-all ${selectedId === job.id ? "border-[#1688D4] bg-[#1688D4]/5" : "border-[var(--border-subtle)] hover:border-[#1688D4]"}`}
+                className={`w-full cursor-pointer rounded border border-[var(--border-subtle)] p-4 text-left transition-colors ${
+                  selectedId === job.id
+                    ? "bg-slate-100 dark:bg-slate-800/70"
+                    : "bg-[var(--bg-card)] hover:bg-slate-50 dark:hover:bg-slate-900/50"
+                }`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
@@ -303,13 +323,13 @@ export function JobBoardPanel({ isRecruiter, canApply }: Props) {
                     <div>
                       <h4 className="text-xs font-semibold">Keahlian yang dibutuhkan</h4>
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
-                        {detail.required_skills.map((s) => <span key={s} className="rounded bg-[#1688D4]/10 px-2 py-0.5 text-[11px] text-[#1688D4]">{s}</span>)}
+                        {detail.required_skills.map((s) => <span key={s} className="rounded-sm bg-slate-100 px-2 py-0.5 text-[11px] text-[#1688D4] dark:bg-slate-800">{s}</span>)}
                       </div>
                     </div>
                     {canApply && !detail.has_applied && (
                       <div className="space-y-2 border-t border-[var(--border-subtle)] pt-3">
                         <label className="block text-xs font-semibold">Catatan Lamaran</label>
-                        <textarea rows={3} value={coverNote} onChange={(e) => setCoverNote(e.target.value)} placeholder="Ceritakan mengapa Anda cocok..." className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm" />
+                        <textarea rows={3} value={coverNote} onChange={(e) => setCoverNote(e.target.value)} placeholder="Ceritakan mengapa Anda cocok..." className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm" />
                         <p className="text-[11px] text-[var(--text-muted)]">
                           Lamaran menggunakan profil & portofolio GENMATIKA Anda
                           {myAlumniProfile?.data ? ` (${myAlumniProfile.data.headline}).` : ". Lengkapi profil alumni untuk hasil terbaik."}
@@ -321,7 +341,7 @@ export function JobBoardPanel({ isRecruiter, canApply }: Props) {
                       </div>
                     )}
                     {detail.has_applied && (
-                      <div className="flex items-center gap-2 rounded-lg bg-[#159B79]/10 p-3 text-xs text-[#118265]">
+                      <div className="flex items-center gap-2 rounded border border-[var(--border-subtle)] bg-slate-50 p-3 text-xs text-[#118265] dark:bg-slate-900/50">
                         <CheckCircle2 className="h-4 w-4" /> Anda sudah melamar lowongan ini.
                       </div>
                     )}
@@ -341,7 +361,7 @@ export function JobBoardPanel({ isRecruiter, canApply }: Props) {
             {applications.map((app) => {
               const status = APP_STATUS[app.status] ?? { label: app.status, variant: "outline" as const };
               return (
-                <div key={app.id} className="rounded-lg border border-[var(--border-subtle)] p-3.5">
+                <div key={app.id} className="rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <span className="text-sm font-semibold text-[var(--text-primary)]">{app.job_title}</span>
@@ -368,10 +388,17 @@ export function JobBoardPanel({ isRecruiter, canApply }: Props) {
                   <select
                     value={job.status}
                     onChange={async (e) => {
-                      try { await updateJob({ id: job.id, body: { status: e.target.value } }).unwrap(); }
-                      catch { setError("Gagal memperbarui status lowongan."); }
+                      setError(null);
+                      try {
+                        await updateJob({ id: job.id, body: { status: e.target.value } }).unwrap();
+                        notify.success("Status lowongan berhasil diperbarui.");
+                      } catch (err) {
+                        const msg = getApiErrorMessage(err, "Gagal memperbarui status lowongan. Silakan coba lagi.");
+                        setError(msg);
+                        notify.error(msg);
+                      }
                     }}
-                    className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 text-xs"
+                    className="h-8 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 text-xs"
                   >
                     <option value="open">Buka</option>
                     <option value="draft">Draft</option>
@@ -385,12 +412,12 @@ export function JobBoardPanel({ isRecruiter, canApply }: Props) {
                   {applications.filter((a) => a.job_posting_id === job.id).map((app) => {
                     const st = APP_STATUS[app.status] ?? { label: app.status, variant: "outline" as const };
                     return (
-                      <div key={app.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] p-2.5 text-xs">
+                      <div key={app.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-xs">
                         <div>
                           <span className="font-semibold">{app.applicant_name}</span>
                           {app.applicant_headline && <span className="ml-2 text-[var(--text-muted)]">{app.applicant_headline}</span>}
                           <div className="mt-0.5 flex flex-wrap gap-1">
-                            {app.applicant_skills.slice(0, 4).map((s) => <span key={s} className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] dark:bg-slate-800">{s}</span>)}
+                            {app.applicant_skills.slice(0, 4).map((s) => <span key={s} className="rounded-sm bg-slate-100 px-1.5 py-0.5 text-[10px] dark:bg-slate-800">{s}</span>)}
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
@@ -398,10 +425,17 @@ export function JobBoardPanel({ isRecruiter, canApply }: Props) {
                           <select
                             value={app.status}
                             onChange={async (e) => {
-                              try { await updateStatus({ id: app.id, body: { status: e.target.value } }).unwrap(); }
-                              catch { setError("Gagal memperbarui status lamaran."); }
+                              setError(null);
+                              try {
+                                await updateStatus({ id: app.id, body: { status: e.target.value } }).unwrap();
+                                notify.success("Status lamaran berhasil diperbarui.");
+                              } catch (err) {
+                                const msg = getApiErrorMessage(err, "Gagal memperbarui status lamaran. Silakan coba lagi.");
+                                setError(msg);
+                                notify.error(msg);
+                              }
                             }}
-                            className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 text-xs"
+                            className="h-8 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 text-xs"
                           >
                             {Object.keys(APP_STATUS).map((k) => <option key={k} value={k}>{APP_STATUS[k].label}</option>)}
                           </select>

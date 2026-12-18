@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Badge } from "@/components/ui/badge";
 import { getInitials } from "@/lib/utils";
+import { notify } from "@/lib/notify";
 
 export function AppTopbar() {
   const router = useRouter();
@@ -53,6 +54,7 @@ export function AppTopbar() {
     }
     localStorage.removeItem("genmatika_access_token");
     dispatch(clearCredentials());
+    notify.info("Anda telah keluar dari akun.");
     router.push("/login");
   };
 
@@ -63,7 +65,7 @@ export function AppTopbar() {
         <button
           type="button"
           onClick={() => dispatch(setMobileDrawerOpen(true))}
-          className="rounded-lg p-2 text-[var(--text-secondary)] hover:bg-slate-100 dark:hover:bg-slate-800 lg:hidden cursor-pointer"
+          className="rounded p-2 text-[var(--text-secondary)] hover:bg-slate-100 dark:hover:bg-slate-800 lg:hidden cursor-pointer"
           aria-label="Buka menu navigasi"
         >
           <Menu className="h-5 w-5" />
@@ -72,7 +74,7 @@ export function AppTopbar() {
         <button
           type="button"
           onClick={() => dispatch(toggleSidebarCollapsed())}
-          className="hidden rounded-lg p-2 text-[var(--text-secondary)] hover:bg-slate-100 dark:hover:bg-slate-800 lg:inline-flex cursor-pointer"
+          className="hidden rounded p-2 text-[var(--text-secondary)] hover:bg-slate-100 dark:hover:bg-slate-800 lg:inline-flex cursor-pointer"
           aria-label="Toggle lebar sidebar"
         >
           {collapsed ? <PanelLeftOpen className="h-5 w-5" /> : <PanelLeftClose className="h-5 w-5" />}
@@ -85,7 +87,7 @@ export function AppTopbar() {
             value={globalSearch}
             onChange={(e) => dispatch(setGlobalSearch(e.target.value))}
             placeholder="Cari sekolah, siswa, course, atau ujian..."
-            className="h-9 w-full rounded-lg border border-transparent bg-slate-100/90 pr-3 pl-9 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#1688D4] focus:bg-[var(--bg-card)] focus:outline-none dark:bg-slate-800/80"
+            className="h-9 w-full rounded border border-[var(--border-subtle)] bg-slate-50 pr-3 pl-9 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#1688D4] focus:bg-[var(--bg-card)] focus:outline-none dark:bg-slate-800/80"
           />
         </div>
       </div>
@@ -95,7 +97,7 @@ export function AppTopbar() {
         <button
           type="button"
           onClick={() => dispatch(toggleTheme())}
-          className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+          className="flex h-9 w-9 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
           aria-label="Ubah tema terang/gelap"
         >
           {theme === "dark" ? <Sun className="h-4 w-4 text-[#FF9418]" /> : <Moon className="h-4 w-4" />}
@@ -106,12 +108,12 @@ export function AppTopbar() {
           <DropdownMenuTrigger asChild>
             <button
               type="button"
-              className="relative flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              className="relative flex h-9 w-9 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               aria-label="Notifikasi"
             >
               <Bell className="h-4 w-4" />
               {unreadCount > 0 && (
-                <span className="absolute top-1 right-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#FF9418] text-[10px] font-bold text-white">
+                <span className="absolute top-1 right-1 flex h-4 w-4 items-center justify-center rounded-sm bg-[#FF9418] text-[10px] font-bold text-white">
                   {unreadCount}
                 </span>
               )}
@@ -122,7 +124,10 @@ export function AppTopbar() {
               <span className="text-sm font-semibold">Notifikasi</span>
               <button
                 type="button"
-                onClick={() => dispatch(markAllNotificationsRead())}
+                onClick={() => {
+                  dispatch(markAllNotificationsRead());
+                  notify.info("Semua notifikasi ditandai sudah dibaca.");
+                }}
                 className="text-xs font-medium text-[#1688D4] hover:underline cursor-pointer"
               >
                 Tandai dibaca
@@ -153,9 +158,9 @@ export function AppTopbar() {
           <DropdownMenuTrigger asChild>
             <button
               type="button"
-              className="flex items-center gap-2.5 rounded-xl bg-slate-50 px-2.5 py-1.5 text-left transition-colors hover:bg-slate-100 dark:bg-slate-800/70 dark:hover:bg-slate-800 cursor-pointer"
+              className="flex items-center gap-2.5 rounded border border-[var(--border-subtle)] bg-slate-50 px-2.5 py-1.5 text-left transition-colors hover:bg-slate-100 dark:bg-slate-800/70 dark:hover:bg-slate-800 cursor-pointer"
             >
-              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#0B2857] text-xs font-bold text-white">
+              <div className="flex h-8 w-8 items-center justify-center rounded bg-[#0B2857] text-xs font-bold text-white">
                 {user ? getInitials(user.full_name) : "GM"}
               </div>
               <div className="hidden sm:block">

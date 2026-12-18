@@ -34,6 +34,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import type { PaginationMeta } from "@/lib/types";
 import { cn, downloadCsv } from "@/lib/utils";
+import { notify } from "@/lib/notify";
 
 export interface FacetedFilterOption {
   label: string;
@@ -148,6 +149,7 @@ export function DataTable<TData>({
   const handleExport = () => {
     if (!exportFilename || !exportHeaders || !exportRowMapper) return;
     downloadCsv(exportFilename, exportHeaders, data.map(exportRowMapper));
+    notify.success("Data berhasil diekspor ke berkas CSV.");
   };
 
   const totalPages = meta?.total_pages ?? 1;
@@ -173,7 +175,7 @@ export function DataTable<TData>({
           )}
 
           {filterOptions && onFilterChange && (
-            <div className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1">
+            <div className="inline-flex items-center gap-1.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1">
               <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--text-muted)]" />
               <span className="text-xs font-medium text-[var(--text-muted)]">{filterLabel}:</span>
               <select
@@ -192,7 +194,7 @@ export function DataTable<TData>({
           )}
 
           {selectedCount > 0 && (
-            <span className="inline-flex items-center gap-1.5 rounded-md bg-[#1688D4]/10 px-2.5 py-1 text-xs font-medium text-[#1688D4]">
+            <span className="inline-flex items-center gap-1.5 rounded-sm bg-[#1688D4]/10 px-2.5 py-1 text-xs font-medium text-[#1688D4]">
               {selectedCount} baris dipilih
             </span>
           )}
@@ -234,7 +236,7 @@ export function DataTable<TData>({
       </div>
 
       {/* Table Surface */}
-      <div className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)]">
+      <div className="overflow-hidden rounded border border-[var(--border-subtle)] bg-[var(--bg-card)]">
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-sm">
             <thead className="sticky top-0 z-10 border-b border-[var(--border-subtle)] bg-slate-50/90 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] dark:bg-slate-900/60">
@@ -296,10 +298,10 @@ export function DataTable<TData>({
                   <td colSpan={columns.length} className="px-4 py-10 text-center">
                     <div className="mx-auto flex max-w-sm flex-col items-center gap-2">
                       <p className="text-sm font-medium text-[#DC2626]">
-                        Gagal memuat data dari server
+                        Gagal memuat data
                       </p>
                       <p className="text-xs text-[var(--text-muted)]">
-                        Pastikan backend Rust berjalan dan sesi autentikasi Anda masih aktif.
+                        Mohon periksa koneksi internet Anda atau coba muat ulang beberapa saat lagi.
                       </p>
                       {onRetry && (
                         <Button variant="outline" size="sm" onClick={onRetry} className="mt-1">

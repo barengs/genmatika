@@ -37,6 +37,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { getApiErrorMessage } from "@/lib/api-error";
+import { notify } from "@/lib/notify";
 import {
   useGetExamResultQuery,
   useGetExamSessionQuery,
@@ -288,7 +289,7 @@ export function CbtRunner({ sessionId }: { sessionId: string }) {
       <div className="flex min-h-screen items-center justify-center bg-[#0B2857] px-4 py-10">
         <Card className="w-full max-w-md">
           <CardContent className="p-6 text-center sm:p-8">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-red-50 text-[#DC2626]">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded border border-[var(--border-subtle)] bg-slate-50 text-[#DC2626] dark:bg-slate-900/50">
               <AlertTriangle className="h-7 w-7" />
             </div>
             <h1 className="mt-4 text-lg font-bold text-[var(--text-primary)]">
@@ -335,7 +336,7 @@ export function CbtRunner({ sessionId }: { sessionId: string }) {
 function CbtLoadingScreen({ label, detail }: { label: string; detail?: string }) {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#0B2857] px-4 text-center text-white">
-      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/10">
+      <div className="flex h-14 w-14 items-center justify-center rounded bg-white/10">
         <Loader2 className="h-7 w-7 animate-spin text-[#00D4FF]" />
       </div>
       <div className="text-sm font-semibold">{label}</div>
@@ -345,7 +346,7 @@ function CbtLoadingScreen({ label, detail }: { label: string; detail?: string })
 }
 
 function CbtEndedLoader({ sessionId }: { sessionId: string }) {
-  const { data, isLoading, isError, isFetching, refetch } = useGetExamResultQuery(sessionId, {
+  const { data, isLoading, isError, error, isFetching, refetch } = useGetExamResultQuery(sessionId, {
     refetchOnMountOrArgChange: true,
   });
 
@@ -368,7 +369,10 @@ function CbtEndedLoader({ sessionId }: { sessionId: string }) {
               Hasil Ujian Belum Dapat Dimuat
             </h1>
             <p className="mt-2 text-sm text-[var(--text-muted)]">
-              Sesi telah berakhir. Pastikan koneksi internet stabil lalu muat ulang hasil ujian.
+              {getApiErrorMessage(
+                error,
+                "Sesi telah berakhir. Pastikan koneksi internet stabil lalu muat ulang hasil ujian.",
+              )}
             </p>
             <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center">
               <Button variant="outline" onClick={() => void refetch()} disabled={isFetching}>
@@ -481,6 +485,7 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
 
   const answersRef = useRef<Record<string, ExamAnswerDraft>>({});
   const inFlightRef = useRef<Set<string>>(new Set());
+  const syncWarnedRef = useRef(false);
   const hydrateRef = useRef(false);
   const endingRef = useRef(false);
   const endedRef = useRef(false);
@@ -562,6 +567,10 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
         const remaining = Math.max(0, res.data.remaining_seconds);
         anchorRef.current = { deadlineMs: Date.now() + remaining * 1000, offsetMs: 0 };
       }
+      if (syncWarnedRef.current) {
+        syncWarnedRef.current = false;
+        notify.info("Sinkronisasi jawaban dengan server kembali normal.");
+      }
       setLastSyncError(null);
     } catch (err) {
       const status = isRecord(err) ? err.status : undefined;
@@ -570,7 +579,14 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
         void finalizeFromServerRef.current("auto_submitted");
         return;
       }
-      setLastSyncError(getApiErrorMessage(err, "Gagal menyimpan jawaban ke server."));
+      const msg = getApiErrorMessage(err, "Gagal menyimpan jawaban ke server.");
+      setLastSyncError(msg);
+      if (!syncWarnedRef.current) {
+        syncWarnedRef.current = true;
+        notify.warning(
+          "Koneksi ke server terkendala. Jawaban Anda tetap disimpan sementara di perangkat.",
+        );
+      }
     } finally {
       inFlightRef.current.delete(questionId);
     }
@@ -609,6 +625,15 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
     }
     try {
       const res = await submitExamRef.current(session.session_id).unwrap();
+      if (mode === "manual") {
+        notify.success("Ujian berhasil dikumpulkan. Menampilkan hasil ujian Anda.");
+      } else if (mode === "auto") {
+        notify.info("Waktu ujian telah habis. Jawaban Anda otomatis dikumpulkan.");
+      } else if (forcedStatus === "disqualified") {
+        notify.warning("Sesi ujian dihentikan oleh Anti-Cheat Engine.");
+      } else {
+        notify.info("Sesi ujian telah berakhir.");
+      }
       finishSuccess(res.data);
     } catch (err) {
       if (mode === "manual") {
@@ -618,12 +643,12 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
         setSubmitting(false);
         setEndingOverlay(null);
         setSubmitDialogOpen(true);
-        setSubmitError(
-          getApiErrorMessage(
-            err,
-            "Gagal mengumpulkan ujian. Periksa koneksi Anda lalu coba lagi.",
-          ),
+        const msg = getApiErrorMessage(
+          err,
+          "Gagal mengumpulkan ujian. Periksa koneksi Anda lalu coba lagi.",
         );
+        setSubmitError(msg);
+        notify.error(msg);
         return;
       }
       clearLocalBuffer(session.session_id);
@@ -718,7 +743,10 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
         const ack = res?.data;
         if (!ack) return;
         dispatch(setCheatWarnings(ack.warnings_count));
-        if (ack.message) setWarningMessage(ack.message);
+        const warnText =
+          ack.message || "Peringatan Anti-Cheat tercatat. Harap tetap fokus pada layar ujian.";
+        setWarningMessage(warnText);
+        notify.warning(warnText);
         if (ack.action === "disqualified" || ack.session_status !== "in_progress") {
           void finalizeFromServerRef.current(ack.session_status || "disqualified");
         }
@@ -770,9 +798,12 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
         if (typeof msg.max_cheat_warnings === "number") {
           setMaxWarnings(msg.max_cheat_warnings);
         }
-        if (typeof msg.message === "string" && msg.message.trim()) {
-          setWarningMessage(msg.message);
-        }
+        const warnText =
+          typeof msg.message === "string" && msg.message.trim()
+            ? msg.message
+            : "Peringatan Anti-Cheat tercatat. Harap tetap fokus pada layar ujian.";
+        setWarningMessage(warnText);
+        notify.warning(warnText);
         const action = typeof msg.action === "string" ? msg.action : "";
         const status = typeof msg.session_status === "string" ? msg.session_status : "";
         if (action === "disqualified" || (status && status !== "in_progress")) {
@@ -792,6 +823,7 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
         replacedRef.current = true;
         setReplaced(true);
         setWsStatus("replaced");
+        notify.warning("Sesi ujian aktif di tab atau perangkat lain. Koneksi ini dijeda.");
         break;
       }
       default:
@@ -867,6 +899,14 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
       (q) => !hasAnswerPayload(q, merged[q.id]?.payload),
     );
     setSelectedQuestionId((firstUnanswered ?? session.questions[0])?.id ?? "");
+    const recoveredCount = Object.values(merged).filter((entry) => !entry.synced).length;
+    if (recoveredCount > 0) {
+      notify.info(
+        `Sesi dilanjutkan. ${recoveredCount} jawaban lokal yang belum tersinkron berhasil dipulihkan.`,
+      );
+    } else if (Object.keys(serverAnswers).length > 0) {
+      notify.info("Sesi ujian dilanjutkan dengan jawaban tersimpan Anda.");
+    }
     setReady(true);
   }, [applyTimerSnapshot, dispatch, session]);
 
@@ -959,9 +999,13 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
     };
     const handleOnline = () => {
       setIsOnline(true);
+      notify.info("Koneksi internet kembali terhubung. Menyinkronkan jawaban tersimpan...");
       retryDirty();
     };
-    const handleOffline = () => setIsOnline(false);
+    const handleOffline = () => {
+      setIsOnline(false);
+      notify.warning("Koneksi internet terputus. Jawaban tetap disimpan sementara di perangkat Anda.");
+    };
     const interval = setInterval(retryDirty, RETRY_INTERVAL_MS);
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
@@ -1128,15 +1172,18 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
     setFullscreenError(null);
     if (typeof document === "undefined") return;
     if (!document.fullscreenEnabled) {
-      setFullscreenError("Browser ini tidak mendukung mode layar penuh.");
+      const msg = "Browser ini tidak mendukung mode layar penuh.";
+      setFullscreenError(msg);
+      notify.warning(msg);
       return;
     }
     try {
       await document.documentElement.requestFullscreen();
     } catch {
-      setFullscreenError(
-        "Gagal masuk mode layar penuh. Pastikan izin layar penuh diizinkan, lalu klik tombol sekali lagi.",
-      );
+      const msg =
+        "Gagal masuk mode layar penuh. Pastikan izin layar penuh diizinkan, lalu klik tombol sekali lagi.";
+      setFullscreenError(msg);
+      notify.error(msg);
     }
   };
 
@@ -1145,6 +1192,7 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
     setReplaced(false);
     setWsStatus("connecting");
     setWsNonce((value) => value + 1);
+    notify.info("Mengambil alih sesi ujian kembali di perangkat ini...");
   };
 
   const goToQuestionIndex = (index: number) => {
@@ -1272,11 +1320,11 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
           <div className="flex flex-wrap items-center gap-2">
             <div
               className={cn(
-                "inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 font-mono text-lg font-bold tabular-nums",
+                "inline-flex items-center gap-2 rounded border px-3 py-1.5 font-mono text-lg font-bold tabular-nums",
                 remainingSeconds <= 300
-                  ? "border-red-400/40 bg-red-500/20 text-red-100"
+                  ? "border-white/20 bg-red-600/80 text-white"
                   : remainingSeconds <= 600
-                    ? "border-amber-400/40 bg-amber-500/15 text-amber-100"
+                    ? "border-white/20 bg-amber-600/80 text-white"
                     : "border-white/15 bg-white/10 text-white",
               )}
               title="Sisa waktu menurut server"
@@ -1287,18 +1335,18 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
 
             {wsStatus === "open" ? (
               <span
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-medium text-emerald-200"
+                className="inline-flex items-center gap-1.5 rounded bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-medium text-emerald-200"
                 title="Timer server realtime via WebSocket"
               >
                 <Wifi className="h-3.5 w-3.5" /> Realtime
               </span>
             ) : wsStatus === "connecting" ? (
-              <span className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500/15 px-2.5 py-1.5 text-[11px] font-medium text-sky-200">
+              <span className="inline-flex items-center gap-1.5 rounded bg-sky-500/15 px-2.5 py-1.5 text-[11px] font-medium text-sky-200">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" /> Menyambung
               </span>
             ) : (
               <span
-                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-medium text-amber-200"
+                className="inline-flex items-center gap-1.5 rounded bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-medium text-amber-200"
                 title="Koneksi realtime terputus; autosave HTTP tetap berjalan"
               >
                 <WifiOff className="h-3.5 w-3.5" /> Autosave HTTP
@@ -1306,29 +1354,29 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
             )}
 
             {!isOnline ? (
-              <span className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-medium text-amber-200">
+              <span className="inline-flex items-center gap-1.5 rounded bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-medium text-amber-200">
                 <WifiOff className="h-3.5 w-3.5" /> Offline • buffer lokal
               </span>
             ) : lastSyncError ? (
               <span
-                className="inline-flex items-center gap-1.5 rounded-lg bg-red-500/20 px-2.5 py-1.5 text-[11px] font-medium text-red-200"
+                className="inline-flex items-center gap-1.5 rounded bg-red-500/20 px-2.5 py-1.5 text-[11px] font-medium text-red-200"
                 title={lastSyncError}
               >
                 <AlertTriangle className="h-3.5 w-3.5" /> Sinkron ulang
               </span>
             ) : unsyncedCount > 0 ? (
-              <span className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500/15 px-2.5 py-1.5 text-[11px] font-medium text-sky-200">
+              <span className="inline-flex items-center gap-1.5 rounded bg-sky-500/15 px-2.5 py-1.5 text-[11px] font-medium text-sky-200">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" /> Menyimpan{" "}
                 {unsyncedCount}
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-medium text-emerald-200">
+              <span className="inline-flex items-center gap-1.5 rounded bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-medium text-emerald-200">
                 <CheckCircle2 className="h-3.5 w-3.5" /> Tersimpan
               </span>
             )}
 
             {cheatWarnings > 0 && (
-              <span className="inline-flex items-center gap-1.5 rounded-lg bg-red-500/20 px-2.5 py-1.5 text-[11px] font-semibold text-red-100">
+              <span className="inline-flex items-center gap-1.5 rounded bg-red-500/20 px-2.5 py-1.5 text-[11px] font-semibold text-red-100">
                 <ShieldAlert className="h-3.5 w-3.5" /> {cheatWarnings}/{maxWarnings}
               </span>
             )}
@@ -1347,9 +1395,7 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
           <div
             className={cn(
               "h-full transition-[width] duration-500",
-              remainingSeconds <= 300
-                ? "bg-[#DC2626]"
-                : "bg-gradient-to-r from-[#1688D4] to-[#00D4FF]",
+              remainingSeconds <= 300 ? "bg-[#DC2626]" : "bg-[#1688D4]",
             )}
             style={{ width: `${progressPercent}%` }}
           />
@@ -1357,21 +1403,21 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
       </header>
 
       {(cheatWarnings > 0 || warningMessage) && (
-        <div className="border-b border-amber-200 bg-amber-50 dark:border-amber-500/30 dark:bg-amber-950/40">
-          <div className="mx-auto flex max-w-[1400px] items-start gap-2.5 px-4 py-2.5 text-xs text-amber-950 sm:px-6 dark:text-amber-100">
-            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+        <div className="border-b border-[var(--border-subtle)] bg-slate-50 dark:bg-slate-900/50">
+          <div className="mx-auto flex max-w-[1400px] items-start gap-2.5 px-4 py-2.5 text-xs text-[var(--text-primary)] sm:px-6">
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#B45309]" />
             <div className="flex-1">
-              <span className="font-semibold">
+              <span className="font-semibold text-[#B45309]">
                 Peringatan Anti-Cheat ({cheatWarnings}/{maxWarnings}):{" "}
               </span>
-              <span>{recentCheatLabels}</span>
+              <span className="text-[var(--text-secondary)]">{recentCheatLabels}</span>
             </div>
             {warningMessage && (
               <button
                 type="button"
                 aria-label="Tutup peringatan"
                 onClick={() => setWarningMessage(null)}
-                className="rounded p-0.5 text-amber-700 hover:bg-amber-100 dark:hover:bg-amber-900/40"
+                className="rounded p-0.5 text-[var(--text-muted)] hover:bg-slate-200/70 dark:hover:bg-slate-800"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -1391,7 +1437,7 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
             <CardContent className="p-4 sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-4">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#0B2857] text-sm font-bold text-white">
+                  <span className="flex h-9 w-9 items-center justify-center rounded bg-[#0B2857] text-sm font-bold text-white">
                     {selectedIndex + 1}
                   </span>
                   <Badge variant="info">
@@ -1468,9 +1514,9 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
                     {answeredCount}/{orderedQuestions.length}
                   </span>
                 </div>
-                <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-200/70 dark:bg-slate-700/60">
+                <div className="mt-3 h-2 overflow-hidden rounded-sm bg-slate-200/70 dark:bg-slate-700/60">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-[#159B79] to-[#00D4FF] transition-all"
+                    className="h-full rounded-sm bg-[#159B79] transition-all"
                     style={{
                       width: `${
                         orderedQuestions.length > 0
@@ -1496,18 +1542,17 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
                         title={`Soal ${idx + 1}`}
                         onClick={() => goToQuestionIndex(idx)}
                         className={cn(
-                          "relative flex h-10 items-center justify-center rounded-lg border text-xs font-bold transition-all",
+                          "relative flex h-10 items-center justify-center rounded border text-xs font-bold transition-all",
                           isCurrent
-                            ? "border-[#1688D4] bg-[#1688D4] text-white shadow ring-2 ring-[#1688D4]/25"
+                            ? "border-transparent bg-[#0B2857] text-white shadow-sm"
                             : isAnswered
-                              ? "border-[#159B79]/40 bg-[#159B79]/10 text-[#0F7A5F] hover:border-[#159B79] dark:text-emerald-300"
-                              : "border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:border-[#1688D4]/60",
-                          isFlagged && !isCurrent && "ring-2 ring-[#F59E0B]/60",
+                              ? "border-[var(--border-subtle)] bg-slate-100 text-[#0F7A5F] hover:bg-slate-200/80 dark:bg-slate-800 dark:text-emerald-300 dark:hover:bg-slate-700"
+                              : "border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-slate-50 dark:hover:bg-slate-900/50",
                         )}
                       >
                         {idx + 1}
                         {isFlagged && (
-                          <span className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full border border-white bg-[#F59E0B] dark:border-slate-900" />
+                          <span className="absolute -top-1 -right-1 h-2 w-2 rounded-full border border-white bg-[#F59E0B] dark:border-slate-900" />
                         )}
                         {isAnswered && !isCurrent && (
                           <span className="absolute right-0.5 bottom-0.5 h-1.5 w-1.5 rounded-full bg-[#159B79]" />
@@ -1519,19 +1564,19 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
 
                 <div className="mt-4 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px] text-[var(--text-muted)]">
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="h-3 w-3 rounded border border-[#1688D4] bg-[#1688D4]" />
+                    <span className="h-3 w-3 rounded-sm bg-[#0B2857]" />
                     Soal aktif
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="h-3 w-3 rounded border border-[#159B79]/50 bg-[#159B79]/20" />
+                    <span className="h-3 w-3 rounded-sm border border-[var(--border-subtle)] bg-slate-100 dark:bg-slate-800" />
                     Terjawab
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="h-3 w-3 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)]" />
+                    <span className="h-3 w-3 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-card)]" />
                     Belum dijawab
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="h-3 w-3 rounded border border-[#F59E0B] bg-[#F59E0B]/20" />
+                    <span className="h-3 w-3 rounded-sm bg-[#F59E0B]" />
                     Ragu-ragu
                   </span>
                 </div>
@@ -1581,17 +1626,17 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
           </DialogHeader>
           <div className="space-y-4">
             <div className="grid grid-cols-3 gap-2 text-center">
-              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)] p-2.5">
+              <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-page)] p-2.5">
                 <div className="text-lg font-extrabold text-[#159B79]">{answeredCount}</div>
                 <div className="text-[11px] text-[var(--text-muted)]">Terjawab</div>
               </div>
-              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)] p-2.5">
+              <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-page)] p-2.5">
                 <div className="text-lg font-extrabold text-[#DC2626]">
                   {unansweredQuestions.length}
                 </div>
                 <div className="text-[11px] text-[var(--text-muted)]">Kosong</div>
               </div>
-              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)] p-2.5">
+              <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-page)] p-2.5">
                 <div className="text-lg font-extrabold text-[#F59E0B]">
                   {flaggedQuestions.length}
                 </div>
@@ -1600,10 +1645,10 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
             </div>
 
             {unansweredQuestions.length > 0 && (
-              <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-950 dark:border-amber-500/30 dark:bg-amber-950/40 dark:text-amber-100">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+              <div className="flex items-start gap-2 rounded border border-[var(--border-subtle)] bg-slate-50 px-3 py-2.5 text-xs text-[var(--text-secondary)] dark:bg-slate-900/50">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#B45309]" />
                 <span>
-                  <strong>{unansweredQuestions.length} soal belum dijawab:</strong> nomor{" "}
+                  <strong className="text-[var(--text-primary)]">{unansweredQuestions.length} soal belum dijawab:</strong> nomor{" "}
                   {unansweredQuestions
                     .map((q) => questionNumberMap.get(q.id) ?? "?")
                     .join(", ")}
@@ -1613,7 +1658,7 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
             )}
 
             {flaggedQuestions.length > 0 && (
-              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-2.5 text-xs text-[var(--text-secondary)]">
+              <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-2.5 text-xs text-[var(--text-secondary)]">
                 Soal ditandai ragu-ragu: nomor{" "}
                 {flaggedQuestions
                   .map((q) => questionNumberMap.get(q.id) ?? "?")
@@ -1630,8 +1675,8 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
             )}
 
             {submitError && (
-              <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-800 dark:border-red-500/30 dark:bg-red-950/40 dark:text-red-200">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <div className="flex items-start gap-2 rounded border border-[var(--border-subtle)] bg-slate-50 px-3 py-2.5 text-xs text-red-700 dark:bg-slate-900/50 dark:text-red-300">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#DC2626]" />
                 <span>{submitError}</span>
               </div>
             )}
@@ -1666,7 +1711,7 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-[#071B3B]/95 p-4 backdrop-blur-sm">
           <Card className="w-full max-w-md">
             <CardContent className="p-6 text-center sm:p-8">
-              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#1688D4]/12 text-[#1688D4]">
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded border border-[var(--border-subtle)] bg-slate-50 text-[#1688D4] dark:bg-slate-900/50">
                 <Maximize className="h-7 w-7" />
               </div>
               <h2 className="mt-4 text-lg font-bold text-[var(--text-primary)]">
@@ -1677,7 +1722,7 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
                 pengerjaan. Timer ujian tetap berjalan di server.
               </p>
               {fullscreenError && (
-                <p className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-500/30 dark:bg-red-950/40 dark:text-red-200">
+                <p className="mt-3 rounded border border-[var(--border-subtle)] bg-slate-50 px-3 py-2 text-xs text-red-700 dark:bg-slate-900/50 dark:text-red-300">
                   {fullscreenError}
                 </p>
               )}
@@ -1697,7 +1742,7 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
         <div className="fixed inset-0 z-[80] flex items-center justify-center bg-[#071B3B]/95 p-4 backdrop-blur-sm">
           <Card className="w-full max-w-md">
             <CardContent className="p-6 text-center sm:p-8">
-              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-100 text-[#B45309] dark:bg-amber-500/15 dark:text-amber-300">
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded border border-[var(--border-subtle)] bg-slate-50 text-[#B45309] dark:bg-slate-900/50 dark:text-amber-300">
                 <ShieldAlert className="h-7 w-7" />
               </div>
               <h2 className="mt-4 text-lg font-bold text-[var(--text-primary)]">
@@ -1777,7 +1822,7 @@ function QuestionAnswerInput({
       return (
         <div className="space-y-2.5">
           {options.length === 0 && (
-            <p className="rounded-lg border border-dashed border-[var(--border-subtle)] p-4 text-center text-xs text-[var(--text-muted)]">
+            <p className="rounded border border-dashed border-[var(--border-subtle)] p-4 text-center text-xs text-[var(--text-muted)]">
               Opsi jawaban tidak tersedia.
             </p>
           )}
@@ -1797,28 +1842,33 @@ function QuestionAnswerInput({
                   })
                 }
                 className={cn(
-                  "flex w-full items-start gap-3 rounded-xl border p-3.5 text-left transition-all",
+                  "flex w-full items-start gap-3 rounded border p-3.5 text-left transition-all",
                   selected
-                    ? "border-[#1688D4] bg-[#1688D4]/8 ring-2 ring-[#1688D4]/20"
-                    : "border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[#1688D4]/60 hover:bg-[var(--bg-page)]",
+                    ? "border-transparent bg-[#0B2857] text-white shadow-sm"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-primary)] hover:bg-slate-50 dark:hover:bg-slate-900/50",
                   disabled && "cursor-not-allowed opacity-70",
                 )}
               >
                 <span
                   className={cn(
-                    "mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-bold",
+                    "mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded border text-xs font-bold",
                     selected
-                      ? "border-[#1688D4] bg-[#1688D4] text-white"
+                      ? "border-white/30 bg-white/15 text-white"
                       : "border-[var(--border-subtle)] text-[var(--text-muted)]",
                   )}
                 >
                   {option.option_label || String.fromCharCode(65 + idx)}
                 </span>
-                <span className="flex-1 text-sm leading-relaxed whitespace-pre-line text-[var(--text-primary)]">
+                <span
+                  className={cn(
+                    "flex-1 text-sm leading-relaxed whitespace-pre-line",
+                    selected ? "text-white" : "text-[var(--text-primary)]",
+                  )}
+                >
                   {option.option_text}
                 </span>
                 {selected && (
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#1688D4]" />
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-white" />
                 )}
               </button>
             );
@@ -1842,7 +1892,7 @@ function QuestionAnswerInput({
           </p>
           <div className="space-y-2.5">
             {options.length === 0 && (
-              <p className="rounded-lg border border-dashed border-[var(--border-subtle)] p-4 text-center text-xs text-[var(--text-muted)]">
+              <p className="rounded border border-dashed border-[var(--border-subtle)] p-4 text-center text-xs text-[var(--text-muted)]">
                 Opsi jawaban tidak tersedia.
               </p>
             )}
@@ -1867,25 +1917,35 @@ function QuestionAnswerInput({
                   aria-pressed={checked}
                   onClick={toggle}
                   className={cn(
-                    "flex w-full items-start gap-3 rounded-xl border p-3.5 text-left transition-all",
+                    "flex w-full items-start gap-3 rounded border p-3.5 text-left transition-all",
                     checked
-                      ? "border-[#1688D4] bg-[#1688D4]/8 ring-2 ring-[#1688D4]/20"
-                      : "border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[#1688D4]/60 hover:bg-[var(--bg-page)]",
+                      ? "border-transparent bg-[#0B2857] text-white shadow-sm"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-primary)] hover:bg-slate-50 dark:hover:bg-slate-900/50",
                     disabled && "cursor-not-allowed opacity-70",
                   )}
                 >
                   <span
                     className={cn(
-                      "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border",
+                      "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-sm border",
                       checked
-                        ? "border-[#1688D4] bg-[#1688D4] text-white"
+                        ? "border-white/40 bg-white text-[#0B2857]"
                         : "border-[var(--border-subtle)] bg-[var(--bg-card)]",
                     )}
                   >
                     {checked && <Check className="h-3.5 w-3.5" />}
                   </span>
-                  <span className="flex-1 text-sm leading-relaxed whitespace-pre-line text-[var(--text-primary)]">
-                    <span className="mr-1.5 font-semibold text-[var(--text-secondary)]">
+                  <span
+                    className={cn(
+                      "flex-1 text-sm leading-relaxed whitespace-pre-line",
+                      checked ? "text-white" : "text-[var(--text-primary)]",
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "mr-1.5 font-semibold",
+                        checked ? "text-white/90" : "text-[var(--text-secondary)]",
+                      )}
+                    >
                       {option.option_label || String.fromCharCode(65 + idx)}.
                     </span>
                     {option.option_text}
@@ -1944,7 +2004,7 @@ function QuestionAnswerInput({
             onChange={(event) => onChange({ text: event.target.value })}
             disabled={disabled}
             placeholder="Tulis jawaban esai lengkap beserta argumentasi dan contoh konkret..."
-            className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5 text-sm leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus-visible:ring-2 focus-visible:ring-[#1688D4] focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-70"
+            className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5 text-sm leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus-visible:ring-2 focus-visible:ring-[#1688D4] focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-70"
             maxLength={12000}
           />
           <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
@@ -1992,7 +2052,7 @@ function QuestionAnswerInput({
             Pilih pasangan yang tepat untuk setiap pernyataan di kolom kiri.
           </p>
           {matchingLefts.length === 0 || matchingRights.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-[var(--border-subtle)] p-4 text-center text-xs text-[var(--text-muted)]">
+            <p className="rounded border border-dashed border-[var(--border-subtle)] p-4 text-center text-xs text-[var(--text-muted)]">
               Opsi menjodohkan tidak lengkap. Hubungi pengawas ujian.
             </p>
           ) : (
@@ -2003,14 +2063,14 @@ function QuestionAnswerInput({
                   <div
                     key={left.id}
                     className={cn(
-                      "rounded-xl border p-3.5 transition-colors",
+                      "rounded border border-[var(--border-subtle)] p-3.5 transition-colors",
                       selectedRightId
-                        ? "border-[#1688D4]/50 bg-[#1688D4]/5"
-                        : "border-[var(--border-subtle)] bg-[var(--bg-card)]",
+                        ? "bg-slate-50 dark:bg-slate-900/50"
+                        : "bg-[var(--bg-card)]",
                     )}
                   >
                     <div className="flex items-start gap-2.5">
-                      <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#0B2857] text-xs font-bold text-white">
+                      <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded bg-[#0B2857] text-xs font-bold text-white">
                         {idx + 1}
                       </span>
                       <span className="flex-1 text-sm leading-relaxed font-medium text-[var(--text-primary)]">
@@ -2031,7 +2091,7 @@ function QuestionAnswerInput({
                           else nextMap.delete(left.id);
                           onChange({ matches: buildMatchesPayload(nextMap) });
                         }}
-                        className="h-9 min-w-0 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-primary)] focus-visible:ring-2 focus-visible:ring-[#1688D4] focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-70"
+                        className="h-9 min-w-0 flex-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-primary)] focus-visible:ring-2 focus-visible:ring-[#1688D4] focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-70"
                       >
                         <option value="">— Pilih pasangan kanan —</option>
                         {matchingRights.map((right) => (
@@ -2052,7 +2112,7 @@ function QuestionAnswerInput({
 
     default:
       return (
-        <div className="rounded-lg border border-dashed border-[var(--border-subtle)] p-4 text-xs text-[var(--text-muted)]">
+        <div className="rounded border border-dashed border-[var(--border-subtle)] p-4 text-xs text-[var(--text-muted)]">
           Tipe soal ({question.question_type}) belum didukung oleh antarmuka CBT. Laporkan ke
           pengawas ujian.
         </div>

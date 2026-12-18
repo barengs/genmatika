@@ -100,7 +100,7 @@ export default function ExamModulePage() {
         </Card>
       ) : (
         <div className="space-y-5">
-          <div className="flex flex-wrap gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-1.5">
+          <div className="flex flex-wrap gap-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-1.5">
             {tabs.map((tab) => {
               const Icon = tab.icon;
               const active = activeTab === tab.id;
@@ -109,7 +109,7 @@ export default function ExamModulePage() {
                   key={tab.id}
                   type="button"
                   onClick={() => setSelectedTab(tab.id)}
-                  className={`inline-flex cursor-pointer items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-all ${
+                  className={`inline-flex cursor-pointer items-center gap-2 rounded px-3.5 py-2 text-sm font-medium transition-all ${
                     active
                       ? "bg-[#0B2857] text-white shadow-sm"
                       : "text-[var(--text-secondary)] hover:bg-[var(--bg-page)] hover:text-[var(--text-primary)]"

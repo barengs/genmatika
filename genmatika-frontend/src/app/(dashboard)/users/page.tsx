@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { DataTable } from "@/components/data-table/DataTable";
@@ -8,6 +8,8 @@ import { Badge } from "@/components/ui/badge";
 import { useGetUsersQuery } from "@/store/api/baseApi";
 import type { UserListItem } from "@/lib/types";
 import { formatShortDate, getInitials } from "@/lib/utils";
+import { notify } from "@/lib/notify";
+import { getApiErrorMessage } from "@/lib/api-error";
 
 export default function UsersPage() {
   const [page, setPage] = useState(1);
@@ -16,7 +18,7 @@ export default function UsersPage() {
   const [sortBy, setSortBy] = useState("created_at");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
-  const { data, isLoading, isError, refetch } = useGetUsersQuery({
+  const { data, isLoading, isError, error, refetch } = useGetUsersQuery({
     page,
     per_page: 10,
     search,
@@ -24,6 +26,14 @@ export default function UsersPage() {
     sort_by: sortBy,
     sort_dir: sortDir,
   });
+
+  useEffect(() => {
+    if (isError) {
+      notify.error(
+        getApiErrorMessage(error, "Gagal memuat daftar pengguna. Silakan coba muat ulang."),
+      );
+    }
+  }, [isError, error]);
 
   const columns = useMemo<ColumnDef<UserListItem, unknown>[]>(
     () => [

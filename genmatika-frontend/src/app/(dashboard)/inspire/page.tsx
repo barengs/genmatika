@@ -32,8 +32,8 @@ export default function InspireModulePage() {
         <button
           type="button"
           onClick={() => setTab("feed")}
-          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold cursor-pointer ${
-            tab === "feed" ? "bg-[#0B2857] text-white" : "bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-slate-100"
+          className={`inline-flex items-center gap-2 rounded px-4 py-2 text-xs font-semibold cursor-pointer ${
+            tab === "feed" ? "bg-[#0B2857] text-white" : "border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-slate-50 dark:hover:bg-slate-800"
           }`}
         >
           <Sparkles className="h-4 w-4" /> Inspirasi Hari Ini
@@ -41,8 +41,8 @@ export default function InspireModulePage() {
         <button
           type="button"
           onClick={() => setTab("growth")}
-          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold cursor-pointer ${
-            tab === "growth" ? "bg-[#0B2857] text-white" : "bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-slate-100"
+          className={`inline-flex items-center gap-2 rounded px-4 py-2 text-xs font-semibold cursor-pointer ${
+            tab === "growth" ? "bg-[#0B2857] text-white" : "border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-slate-50 dark:hover:bg-slate-800"
           }`}
         >
           <Award className="h-4 w-4" /> Tantangan, Refleksi & Poin
@@ -51,8 +51,8 @@ export default function InspireModulePage() {
           <button
             type="button"
             onClick={() => setTab("editor")}
-            className={`ml-auto inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold cursor-pointer ${
-              tab === "editor" ? "bg-[#0B2857] text-white" : "bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-slate-100"
+            className={`ml-auto inline-flex items-center gap-2 rounded px-4 py-2 text-xs font-semibold cursor-pointer ${
+              tab === "editor" ? "bg-[#0B2857] text-white" : "border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-slate-50 dark:hover:bg-slate-800"
             }`}
           >
             <ShieldCheck className="h-4 w-4" /> Moderasi & Konten

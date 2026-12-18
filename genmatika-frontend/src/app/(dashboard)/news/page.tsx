@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import type { ColumnDef } from "@tanstack/react-table";
 import {
@@ -37,6 +37,8 @@ import {
 import { useAppSelector } from "@/store";
 import type { ArticleListItem } from "@/lib/types";
 import { formatShortDate } from "@/lib/utils";
+import { notify } from "@/lib/notify";
+import { getApiErrorMessage } from "@/lib/api-error";
 
 export default function NewsCmsPage() {
   const user = useAppSelector((s) => s.auth.user);
@@ -71,7 +73,7 @@ export default function NewsCmsPage() {
   const [evRegUrl, setEvRegUrl] = useState("https://genmatika.id/daftar");
 
   const { data: categoriesRes } = useGetNewsCategoriesQuery();
-  const { data: newsRes, isLoading, isError, refetch } = useGetNewsQuery({
+  const { data: newsRes, isLoading, isError, error: newsErr, refetch } = useGetNewsQuery({
     page,
     per_page: 10,
     search,
@@ -79,7 +81,23 @@ export default function NewsCmsPage() {
     sort_by: sortBy,
     sort_dir: sortDir,
   });
-  const { data: eventsRes } = useGetEventsQuery();
+  const { data: eventsRes, isError: eventsError, error: eventsErr } = useGetEventsQuery();
+
+  useEffect(() => {
+    if (isError) {
+      notify.error(
+        getApiErrorMessage(newsErr, "Gagal memuat daftar artikel berita. Silakan coba muat ulang."),
+      );
+    }
+  }, [isError, newsErr]);
+
+  useEffect(() => {
+    if (eventsError) {
+      notify.error(
+        getApiErrorMessage(eventsErr, "Gagal memuat daftar agenda kegiatan. Silakan coba muat ulang."),
+      );
+    }
+  }, [eventsError, eventsErr]);
 
   const [createArticle, { isLoading: isCreatingArticle }] = useCreateArticleMutation();
   const [createEvent, { isLoading: isCreatingEvent }] = useCreateEventMutation();
@@ -90,43 +108,70 @@ export default function NewsCmsPage() {
   const handleCreateArticle = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
+    if (title.trim().length < 5) {
+      notify.warning("Judul artikel minimal 5 karakter.");
+      return;
+    }
+    if (content.trim().length < 20) {
+      notify.warning("Konten artikel minimal 20 karakter.");
+      return;
+    }
     try {
       await createArticle({
-        title,
+        title: title.trim(),
         category_id: categoryId || undefined,
-        excerpt: excerpt || undefined,
-        content,
-        video_embed_url: videoUrl || undefined,
+        excerpt: excerpt.trim() || undefined,
+        content: content.trim(),
+        video_embed_url: videoUrl.trim() || undefined,
         status,
         tags: tagsText
           .split(",")
           .map((t) => t.trim())
           .filter(Boolean),
       }).unwrap();
+      notify.success("Artikel berita berhasil disimpan!");
       setTitle("");
       setExcerpt("");
       setContent("");
       setVideoUrl("");
       setArticleOpen(false);
     } catch (err: unknown) {
-      const apiErr = err as { data?: { message?: string } };
-      setFormError(apiErr?.data?.message || "Gagal menyimpan artikel.");
+      const msg = getApiErrorMessage(err, "Gagal menyimpan artikel. Silakan coba lagi.");
+      setFormError(msg);
+      notify.error(msg);
     }
   };
 
   const handleCreateEvent = async (e: React.FormEvent) => {
     e.preventDefault();
-    await createEvent({
-      title: evTitle,
-      description: evDesc,
-      event_type: evType,
-      start_at: new Date(evStart).toISOString(),
-      end_at: new Date(evEnd).toISOString(),
-      registration_url: evRegUrl || undefined,
-    }).unwrap();
-    setEvTitle("");
-    setEvDesc("");
-    setEventOpen(false);
+    if (!evTitle.trim()) {
+      notify.warning("Judul agenda wajib diisi.");
+      return;
+    }
+    if (!evStart || !evEnd) {
+      notify.warning("Waktu mulai dan selesai agenda wajib diisi.");
+      return;
+    }
+    if (new Date(evEnd) < new Date(evStart)) {
+      notify.warning("Waktu selesai agenda harus setelah waktu mulai.");
+      return;
+    }
+    try {
+      await createEvent({
+        title: evTitle.trim(),
+        description: evDesc.trim(),
+        event_type: evType,
+        start_at: new Date(evStart).toISOString(),
+        end_at: new Date(evEnd).toISOString(),
+        registration_url: evRegUrl.trim() || undefined,
+      }).unwrap();
+      notify.success("Agenda kegiatan berhasil ditambahkan!");
+      setEvTitle("");
+      setEvDesc("");
+      setEventOpen(false);
+    } catch (err: unknown) {
+      notify.error(getApiErrorMessage(err, "Gagal menyimpan agenda kegiatan. Silakan coba lagi."));
+    }
   };
 
   const columns = useMemo<ColumnDef<ArticleListItem, unknown>[]>(
@@ -215,7 +260,7 @@ export default function NewsCmsPage() {
     <div className="space-y-6">
       <PageHeader
         title="GM-NEWS — Tech & AI News Hub"
-        subtitle="Kelola artikel berita berstandar SEO, Full-Text Search PostgreSQL, dan agenda kegiatan GENMATIKA."
+        subtitle="Kelola artikel berita berstandar SEO, pencarian cepat, dan agenda kegiatan GENMATIKA."
         breadcrumbs={[{ label: "GENMATIKA", href: "/dashboard" }, { label: "GM-NEWS" }]}
         actions={
           canPublish && (
@@ -243,7 +288,7 @@ export default function NewsCmsPage() {
                         <select
                           value={evType}
                           onChange={(e) => setEvType(e.target.value as typeof evType)}
-                          className="flex h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
+                          className="flex h-10 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
                         >
                           <option value="webinar">Webinar</option>
                           <option value="workshop">Workshop</option>
@@ -272,7 +317,7 @@ export default function NewsCmsPage() {
                         rows={3}
                         value={evDesc}
                         onChange={(e) => setEvDesc(e.target.value)}
-                        className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm"
+                        className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm"
                       />
                     </div>
                     <div className="flex justify-end gap-2">
@@ -301,7 +346,7 @@ export default function NewsCmsPage() {
                     </DialogDescription>
                   </DialogHeader>
                   {formError && (
-                    <div className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-xs text-[#DC2626]">
+                    <div className="mb-3 rounded border border-[var(--border-subtle)] bg-slate-50 px-3 py-2 text-xs text-[#DC2626] dark:bg-slate-900/50">
                       {formError}
                     </div>
                   )}
@@ -321,7 +366,7 @@ export default function NewsCmsPage() {
                         <select
                           value={categoryId}
                           onChange={(e) => setCategoryId(e.target.value)}
-                          className="flex h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
+                          className="flex h-10 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
                         >
                           <option value="">Pilih Kategori</option>
                           {categories.map((c) => (
@@ -334,7 +379,7 @@ export default function NewsCmsPage() {
                         <select
                           value={status}
                           onChange={(e) => setStatus(e.target.value)}
-                          className="flex h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
+                          className="flex h-10 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
                         >
                           <option value="published">Published (Langsung Tayang)</option>
                           <option value="draft">Draft</option>
@@ -358,7 +403,7 @@ export default function NewsCmsPage() {
                         onChange={(e) => setContent(e.target.value)}
                         placeholder="Tulis isi berita minimal 20 karakter..."
                         required
-                        className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#1688D4]"
+                        className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#1688D4]"
                       />
                     </div>
                     <div className="grid grid-cols-2 gap-3">
@@ -395,7 +440,7 @@ export default function NewsCmsPage() {
         <button
           type="button"
           onClick={() => setTab("articles")}
-          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold cursor-pointer ${
+          className={`inline-flex items-center gap-2 rounded px-4 py-2 text-xs font-semibold cursor-pointer ${
             tab === "articles"
               ? "bg-[#0B2857] text-white"
               : "bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-slate-100"
@@ -407,7 +452,7 @@ export default function NewsCmsPage() {
         <button
           type="button"
           onClick={() => setTab("events")}
-          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold cursor-pointer ${
+          className={`inline-flex items-center gap-2 rounded px-4 py-2 text-xs font-semibold cursor-pointer ${
             tab === "events"
               ? "bg-[#0B2857] text-white"
               : "bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-slate-100"
@@ -426,7 +471,7 @@ export default function NewsCmsPage() {
           isLoading={isLoading}
           isError={isError}
           onRetry={() => refetch()}
-          searchPlaceholder="Cari artikel (PostgreSQL Full-Text Search)..."
+          searchPlaceholder="Cari judul, topik, atau isi artikel..."
           searchValue={search}
           onSearchChange={(val) => {
             setSearch(val);
