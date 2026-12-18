@@ -12,6 +12,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
+import { EssayGraderPanel } from "@/components/ai/EssayGraderPanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -37,7 +38,9 @@ export default function AiAssistantPage() {
   const roles = useAppSelector((s) => s.auth.user?.roles ?? []);
   const canReindex =
     roles.includes("super_admin") || roles.some((r) => ["admin", "course_manager"].includes(r));
+  const canReview = canReindex || roles.includes("mentor");
 
+  const [tab, setTab] = useState<"chat" | "grader">("chat");
   const [courseId, setCourseId] = useState("");
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<Message[]>([
@@ -162,6 +165,30 @@ export default function AiAssistantPage() {
         </div>
       )}
 
+      <div className="flex flex-wrap gap-2 border-b border-[var(--border-subtle)] pb-3">
+        <button
+          type="button"
+          onClick={() => setTab("chat")}
+          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold cursor-pointer ${
+            tab === "chat" ? "bg-[#0B2857] text-white" : "bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-slate-100"
+          }`}
+        >
+          <Bot className="h-4 w-4" /> GEN-Bot Chat
+        </button>
+        {canReview && (
+          <button
+            type="button"
+            onClick={() => setTab("grader")}
+            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold cursor-pointer ${
+              tab === "grader" ? "bg-[#0B2857] text-white" : "bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-slate-100"
+            }`}
+          >
+            <Sparkles className="h-4 w-4" /> Penilaian Esai AI (Mentor)
+          </button>
+        )}
+      </div>
+
+      {tab === "chat" && (
       <div className="grid gap-5 lg:grid-cols-12">
         <div className="lg:col-span-8">
           <Card>
@@ -343,6 +370,8 @@ export default function AiAssistantPage() {
           </Card>
         </div>
       </div>
+      )}
+      {tab === "grader" && canReview && <EssayGraderPanel />}
     </div>
   );
 }

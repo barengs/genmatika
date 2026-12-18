@@ -6,3 +6,4 @@ pub mod middlewares;
 pub mod openapi;
 pub mod services;
 pub mod tasks;
+pub mod workers;

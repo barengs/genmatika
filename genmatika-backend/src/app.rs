@@ -66,7 +66,12 @@ impl Hooks for App {
         Ok(())
     }
 
-    async fn connect_workers(_ctx: &AppContext, _queue: &Queue) -> Result<()> {
+    async fn connect_workers(ctx: &AppContext, queue: &Queue) -> Result<()> {
+        queue
+            .register(crate::workers::ai_essay_grader_worker::AiEssayGraderWorker {
+                db: ctx.db.clone(),
+            })
+            .await?;
         Ok(())
     }
 

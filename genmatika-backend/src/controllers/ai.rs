@@ -2,9 +2,10 @@ use std::convert::Infallible;
 
 use axum::{
     Json,
-    extract::{Query, State},
+    extract::{Path, Query, State},
+    http::StatusCode,
     response::sse::{Event, Sse},
-    routing::{get, post},
+    routing::{get, post, put},
 };
 use futures_util::{Stream, stream};
 use loco_rs::{app::AppContext, controller::Routes};
@@ -18,6 +19,10 @@ use crate::{
     error::AppResult,
     middlewares::{AuthUser, require_any_role},
     services::{
+        ai_essay_service::{
+            CreateEssayDraftRequest, EssayDraftDto, ReviewDraftRequest, create_draft, list_drafts,
+            review_draft,
+        },
         ai_gateway::{QuotaManager, UsageLogDto, list_usage, provider},
         ai_service::{ChatRequest, ChatResponse, chat, chat_stream, reindex_course, require_ai_access},
     },
@@ -34,6 +39,14 @@ pub struct UsageQuery {
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct ReindexRequest {
     pub course_id: Uuid,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DraftQuery {
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub limit: Option<u64>,
 }
 
 #[utoipa::path(
@@ -155,6 +168,59 @@ pub async fn reindex(
     )))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/ai/essays/draft",
+    tag = "AI",
+    security(("bearer_auth" = [])),
+    request_body = CreateEssayDraftRequest,
+    responses((status = 201, description = "Draf evaluasi esai dibuat async oleh Loco Worker", body = ApiResponse<EssayDraftDto>))
+)]
+pub async fn create_essay_draft(
+    State(ctx): State<AppContext>,
+    auth: AuthUser,
+    Json(req): Json<CreateEssayDraftRequest>,
+) -> AppResult<(StatusCode, Json<ApiResponse<EssayDraftDto>>)> {
+    let data = create_draft(&ctx.db, &ctx, &auth, req).await?;
+    Ok((StatusCode::CREATED, Json(ApiResponse::ok("Draf penilaian AI dibuat", data))))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/ai/essay-drafts",
+    tag = "AI",
+    security(("bearer_auth" = [])),
+    responses((status = 200, description = "Daftar draf evaluasi esai untuk peninjauan mentor", body = ApiResponse<Vec<EssayDraftDto>>))
+)]
+pub async fn list_essay_drafts(
+    State(ctx): State<AppContext>,
+    auth: AuthUser,
+    Query(query): Query<DraftQuery>,
+) -> AppResult<Json<ApiResponse<Vec<EssayDraftDto>>>> {
+    require_any_role(&auth, &["mentor", "course_manager", "admin"])?;
+    let limit = query.limit.unwrap_or(30).clamp(1, 100);
+    let items = list_drafts(&ctx.db, query.status.as_deref(), limit).await?;
+    Ok(Json(ApiResponse::ok("Daftar draf penilaian berhasil dimuat", items)))
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/v1/ai/essay-drafts/{id}/review",
+    tag = "AI",
+    security(("bearer_auth" = [])),
+    request_body = ReviewDraftRequest,
+    responses((status = 200, description = "Mentor menyetujui/menolak draf dan menetapkan nilai final", body = ApiResponse<EssayDraftDto>))
+)]
+pub async fn review_essay_draft(
+    State(ctx): State<AppContext>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(req): Json<ReviewDraftRequest>,
+) -> AppResult<Json<ApiResponse<EssayDraftDto>>> {
+    let data = review_draft(&ctx.db, &auth, id, req).await?;
+    Ok(Json(ApiResponse::ok("Peninjauan draf berhasil disimpan", data)))
+}
+
 pub async fn ai_health(State(_ctx): State<AppContext>) -> Json<ApiResponse<serde_json::Value>> {
     Json(ApiResponse::ok(
         "AI gateway aktif",
@@ -170,5 +236,8 @@ pub fn routes() -> Routes {
         .add("/ai/usage", get(get_usage))
         .add("/ai/quota", get(get_quota))
         .add("/ai/knowledge/reindex", post(reindex))
+        .add("/ai/essays/draft", post(create_essay_draft))
+        .add("/ai/essay-drafts", get(list_essay_drafts))
+        .add("/ai/essay-drafts/{id}/review", put(review_essay_draft))
         .add("/ai/health", get(ai_health))
 }

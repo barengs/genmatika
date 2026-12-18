@@ -60,6 +60,7 @@ use crate::{
             PointsLedgerDto, ReflectionDto, ResolveReportRequest, UpdateChallengeRequest,
             UpsertQuoteRequest, UpsertStoryRequest, UserAchievementsDto,
         },
+        ai_essay_service::{CreateEssayDraftRequest, EssayDraftDto, ReviewDraftRequest},
         ai_gateway::{QuotaDecision, UsageLogDto},
         ai_service::{ChatRequest, ChatResponse, ChatSource},
         exam_service::{
@@ -108,6 +109,9 @@ impl Modify for SecurityAddon {
         ai::get_usage,
         ai::get_quota,
         ai::reindex,
+        ai::create_essay_draft,
+        ai::list_essay_drafts,
+        ai::review_essay_draft,
         auth::register,
         auth::login,
         auth::refresh,
@@ -357,6 +361,9 @@ impl Modify for SecurityAddon {
         ChatSource,
         QuotaDecision,
         UsageLogDto,
+        CreateEssayDraftRequest,
+        EssayDraftDto,
+        ReviewDraftRequest,
     )),
     tags(
         (name = "System", description = "Status layanan & health check"),

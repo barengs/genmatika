@@ -1417,3 +1417,32 @@ export interface AiReindexResult {
   chunks_indexed: number;
   course_id: string;
 }
+
+export interface AiEssayDraft {
+  id: string;
+  submission_id?: string | null;
+  exam_session_id?: string | null;
+  question_id?: string | null;
+  user_id: string;
+  student_name: string;
+  draft_feedback: string;
+  suggested_score?: number | null;
+  rubric_breakdown: { criterion?: string; score?: number; note?: string }[];
+  status: string;
+  reviewer_note: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AiCreateEssayDraftRequest {
+  submission_id?: string;
+  exam_session_id?: string;
+  question_id?: string;
+}
+
+export interface AiReviewDraftRequest {
+  status: string;
+  reviewer_note?: string;
+  final_score?: number;
+  feedback?: string;
+}

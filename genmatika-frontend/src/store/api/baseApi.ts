@@ -6,7 +6,10 @@ import type {
   AlumniVisibility,
   AiChatRequest,
   AiChatResponse,
+  AiCreateEssayDraftRequest,
+  AiEssayDraft,
   AiQuotaConfig,
+  AiReviewDraftRequest,
   AiReindexResult,
   AiUsageLog,
   ApiResponse,
@@ -801,6 +804,26 @@ export const baseApi = createApi({
       query: (body) => ({ url: "/ai/knowledge/reindex", method: "POST", body }),
       invalidatesTags: ["AI"],
     }),
+    createEssayDraft: builder.mutation<ApiResponse<AiEssayDraft>, AiCreateEssayDraftRequest>({
+      query: (body) => ({ url: "/ai/essays/draft", method: "POST", body }),
+      invalidatesTags: ["AI"],
+    }),
+    getEssayDrafts: builder.query<ApiResponse<AiEssayDraft[]>, { status?: string; limit?: number } | void>({
+      query: (params) => {
+        const qs = new URLSearchParams();
+        if (params?.status && params.status !== "all") qs.set("status", params.status);
+        qs.set("limit", String(params?.limit ?? 30));
+        return `/ai/essay-drafts?${qs.toString()}`;
+      },
+      providesTags: ["AI"],
+    }),
+    reviewEssayDraft: builder.mutation<
+      ApiResponse<AiEssayDraft>,
+      { id: string; body: AiReviewDraftRequest }
+    >({
+      query: ({ id, body }) => ({ url: `/ai/essay-drafts/${id}/review`, method: "PUT", body }),
+      invalidatesTags: ["AI"],
+    }),
   }),
 });
 
@@ -914,4 +937,7 @@ export const {
   useGetAiQuotaQuery,
   useGetAiUsageQuery,
   useReindexKnowledgeMutation,
+  useCreateEssayDraftMutation,
+  useGetEssayDraftsQuery,
+  useReviewEssayDraftMutation,
 } = baseApi;
