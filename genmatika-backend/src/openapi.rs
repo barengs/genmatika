@@ -110,6 +110,7 @@ impl Modify for SecurityAddon {
         health::check,
         health::ready,
         health::metrics,
+        health::prometheus_metrics,
         ai::post_chat,
         ai::stream_chat,
         ai::get_usage,

@@ -45,7 +45,7 @@ jobs:
       - name: Build
         working-directory: genmatika-backend
         run: cargo build --locked
-      - name: Test (Phase 0-4)
+      - name: Test (Phase 0-5)
         working-directory: genmatika-backend
         run: cargo test --locked
 

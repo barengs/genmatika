@@ -112,6 +112,42 @@ Endpoint AI utama (prefix `/api/v1`, semua kecuali health mensyaratkan Bearer to
 
 > Catatan: `pgvector` tidak wajib terpasang. Migration akan mengaktifkan extension bila tersedia dan memakai kolom `VECTOR(768)`; jika tidak, kolom `TEXT` + cosine similarity di Rust. API key LLM tidak pernah dikirim ke frontend.
 
+## Fase 5 — Release Hardening & Delivery
+
+Seluruh stack dapat dijalankan dengan Docker Compose (PostgreSQL `pgvector`, Redis, backend Rust, frontend Next.js, Prometheus, dan Grafana):
+
+```bash
+cp .env.example .env      # ganti JWT_SECRET & METRICS_TOKEN di produksi
+docker compose up -d --build
+docker compose ps
+```
+
+- Frontend: `http://localhost:3000` · Backend/Swagger: `http://localhost:5150/swagger-ui/`
+- Prometheus: `http://localhost:9090` · Grafana: `http://localhost:3001` (dashboard **GENMATIKA — AI Gateway Overview** otomatis terprovision).
+- Endpoint scrape metrik: `GET /api/v1/metrics/prometheus`. Jika `METRICS_TOKEN` diset, aktifkan blok `authorization` (`Bearer <token>`) di `monitoring/prometheus/prometheus.yml` atau kirim header `X-Metrics-Token: <token>`. Endpoint JSON admin tetap di `GET /api/v1/metrics`.
+- CI GitHub Actions: `cargo build --locked`, `cargo test --locked` (Postgres + Redis service), `bun run typecheck`, `bun run build`, dan validasi `docker compose config`.
+
+### UAT & Penetration Test Otomatis
+
+```bash
+# Pastikan backend berjalan, lalu jalankan 23 pemeriksaan alur kritis:
+BASE_URL=http://127.0.0.1:5150 ./scripts/uat_smoke.sh
+
+# Regression + security suite backend (SQLi, XSS, privilege escalation, SchoolScope IDOR,
+# PDP/recruiter isolation, prompt injection, PII filter, kuota, RAG, worker, metrik):
+cd genmatika-backend && cargo test
+```
+
+### Checklist Rilis v1.0
+
+- [ ] `JWT_SECRET`, `POSTGRES_PASSWORD`, `METRICS_TOKEN`, dan `GRAFANA_ADMIN_PASSWORD` diganti dari default.
+- [ ] `GENMATIKA_AI_API_KEY` diisi bila memakai Gemini; tanpa itu gateway memakai provider `grounded-local` (RAG tanpa biaya LLM).
+- [ ] `GENMATIKA_AI_DAILY_LIMIT` dan `GENMATIKA_AI_MONTHLY_BUDGET_USD` disesuaikan dengan anggaran.
+- [ ] `SENTRY_DSN` / `OTEL_EXPORTER_OTLP_ENDPOINT` diisi untuk error tracking & tracing produksi.
+- [ ] Backup terenkripsi PostgreSQL diuji restore berkala (UU PDP — hak subjek data & retensi).
+- [ ] Load test k6 CBT dijalankan terhadap lingkungan staging sebelum go-live.
+- [ ] UAT smoke + `cargo test` + `bun run typecheck && bun run build` lulus di commit rilis.
+
 ## Load Test CBT (k6)
 
 Script `loadtest/k6_cbt.js` mensimulasikan hingga **1.000 VU concurrent** (dapat diubah lewat `VUS`). Script akan login sebagai `exammgr@genmatika.id`, membuat/memakai ulang paket ujian khusus load test berjudul `LOADTEST CBT - JANGAN HAPUS (k6)` dengan `max_attempts` besar, lalu setiap VU meregistrasi akun sekali dan berulang kali menjalankan siklus: start sesi → autosave jawaban (6 tipe soal) → koneksi WebSocket `/ws/exam/{session_id}` (menerima `connected`, `timer_tick`, ping/pong) → submit.

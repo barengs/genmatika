@@ -120,4 +120,13 @@ async fn test_phase4_observability_and_ai_endpoint_hardening() {
             >= before["data"]["ai_errors"].as_i64().unwrap()
     );
     assert!(!after["data"]["by_provider"].as_array().unwrap().is_empty());
+
+    // Endpoint scrape Prometheus
+    let (status, prom) = call(&router, "GET", "/api/v1/metrics/prometheus", None, None).await;
+    assert_eq!(status, StatusCode::OK, "prometheus: {prom}");
+    let raw = prom["_raw"].as_str().unwrap_or("");
+    assert!(raw.contains("# TYPE genmatika_up gauge"), "prom body: {raw}");
+    assert!(raw.contains("genmatika_up 1"), "prom body: {raw}");
+    assert!(raw.contains("genmatika_ai_requests "), "prom body: {raw}");
+    assert!(raw.contains("genmatika_ai_tokens "), "prom body: {raw}");
 }
