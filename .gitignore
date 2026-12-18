@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Next.js
+genmatika-frontend/.next/
+genmatika-frontend/out/
+genmatika-frontend/build/
+genmatika-frontend/.env*.local
+
+# Rust / Cargo
+genmatika-backend/target/
+**/*.rs.bk
+
+# Environment & Secrets
+.env
+.env.local
+.env.production
+
+# OS & Editors
+.DS_Store
+*.log
+.idea/
+.vscode/

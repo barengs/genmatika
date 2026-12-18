@@ -1,0 +1,18 @@
+pub use sea_orm_migration::prelude::*;
+
+mod m20261218_000001_foundation;
+mod m20261218_000002_phase1_news_lms;
+mod m20261218_000003_phase2_exam_certificates;
+
+pub struct Migrator;
+
+#[async_trait::async_trait]
+impl MigratorTrait for Migrator {
+    fn migrations() -> Vec<Box<dyn MigrationTrait>> {
+        vec![
+            Box::new(m20261218_000001_foundation::Migration),
+            Box::new(m20261218_000002_phase1_news_lms::Migration),
+            Box::new(m20261218_000003_phase2_exam_certificates::Migration),
+        ]
+    }
+}

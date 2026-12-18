@@ -1,0 +1,81 @@
+@import "tailwindcss";
+
+@theme inline {
+  /* GENMATIKA Official Brand Palette (Logo_GENMATIKA_1000x1000_HD.png) */
+  --color-brand-navy: #0B2857;
+  --color-brand-navy-light: #133975;
+  --color-brand-navy-dark: #071B3B;
+  --color-brand-blue: #1688D4;
+  --color-brand-cyan: #00D4FF;
+  --color-brand-purple: #7546B8;
+  --color-cta-orange: #FF9418;
+  --color-cta-orange-hover: #E07B00;
+  --color-semantic-success: #159B79;
+  --color-semantic-warning: #F59E0B;
+  --color-semantic-danger: #DC2626;
+  --color-surface-base: #F4F7FA;
+  --color-surface-card: #FFFFFF;
+
+  /* Typography */
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-poppins), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  --bg-page: #F4F7FA;
+  --bg-card: #FFFFFF;
+  --bg-sidebar: #0B2857;
+  --bg-topbar: #FFFFFF;
+  --text-primary: #0B2857;
+  --text-secondary: #4B5B76;
+  --text-muted: #7C8BA1;
+  --border-subtle: #E2E8F0;
+}
+
+.dark {
+  --bg-page: #0B1221;
+  --bg-card: #131E35;
+  --bg-sidebar: #07142B;
+  --bg-topbar: #101A2E;
+  --text-primary: #F1F5F9;
+  --text-secondary: #CBD5E1;
+  --text-muted: #94A3B8;
+  --border-subtle: #1F304D;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-family: var(--font-heading);
+}
+
+.genmatika-gradient {
+  background: linear-gradient(95deg, #00D4FF 0%, #1688D4 52%, #7546B8 100%);
+}
+
+.genmatika-gradient-text {
+  background: linear-gradient(95deg, #00B8E6 0%, #1688D4 52%, #7546B8 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.velzon-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  box-shadow: 0 1px 3px rgba(11, 40, 87, 0.04), 0 1px 2px rgba(11, 40, 87, 0.02);
+}
+
+.velzon-card:hover {
+  box-shadow: 0 4px 12px rgba(11, 40, 87, 0.06);
+}

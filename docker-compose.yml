@@ -1,0 +1,34 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: genmatika-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-genmatika}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-genmatika_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-genmatika}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - genmatika_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-genmatika} -d ${POSTGRES_DB:-genmatika}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: genmatika-redis
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - genmatika_redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  genmatika_pgdata:
+  genmatika_redisdata:
