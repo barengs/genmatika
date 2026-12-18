@@ -6,6 +6,7 @@ mod m20261218_000003_phase2_exam_certificates;
 mod m20261218_000004_phase3_career_inspire;
 mod m20261218_000005_ai_engine;
 mod m20261218_000006_rbac_menus;
+mod m20261218_000007_rbac_menu_workspace;
 
 pub struct Migrator;
 
@@ -19,6 +20,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261218_000004_phase3_career_inspire::Migration),
             Box::new(m20261218_000005_ai_engine::Migration),
             Box::new(m20261218_000006_rbac_menus::Migration),
+            Box::new(m20261218_000007_rbac_menu_workspace::Migration),
         ]
     }
 }

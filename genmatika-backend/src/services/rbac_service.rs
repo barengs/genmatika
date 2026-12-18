@@ -23,6 +23,8 @@ pub const SYSTEM_ROLE_CODES: &[&str] = &[
     "recruiter",
 ];
 
+pub const ALLOWED_WORKSPACES: &[&str] = &["admin", "school", "portal"];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CrudAction {
     Create,
@@ -49,6 +51,7 @@ pub struct RbacMenuDto {
     pub label: String,
     pub href: String,
     pub icon: String,
+    pub workspace: String,
     pub group_name: String,
     pub badge: Option<String>,
     pub parent_id: Option<Uuid>,
@@ -76,6 +79,7 @@ pub struct MyMenuItemDto {
     pub label: String,
     pub href: String,
     pub icon: String,
+    pub workspace: String,
     pub group_name: String,
     pub badge: Option<String>,
     pub parent_id: Option<Uuid>,
@@ -116,6 +120,8 @@ pub struct UpsertMenuRequest {
     pub href: String,
     #[serde(default = "default_icon")]
     pub icon: String,
+    #[serde(default = "default_workspace")]
+    pub workspace: String,
     #[serde(default = "default_group")]
     pub group_name: String,
     #[serde(default)]
@@ -163,12 +169,27 @@ fn default_icon() -> String {
     "Circle".to_string()
 }
 
+fn default_workspace() -> String {
+    "admin".to_string()
+}
+
 fn default_group() -> String {
     "MENU UTAMA".to_string()
 }
 
 fn default_true() -> bool {
     true
+}
+
+fn normalize_workspace(raw: &str) -> AppResult<String> {
+    let ws = raw.trim().to_lowercase();
+    if ALLOWED_WORKSPACES.contains(&ws.as_str()) {
+        Ok(ws)
+    } else {
+        Err(AppError::BadRequest(
+            "Workspace menu harus berupa 'admin', 'school', atau 'portal'".to_string(),
+        ))
+    }
 }
 
 fn normalize_code(raw: &str, label: &str) -> AppResult<String> {
@@ -196,6 +217,7 @@ fn row_to_menu(row: &sea_orm::QueryResult) -> AppResult<RbacMenuDto> {
         label: row.try_get("", "label")?,
         href: row.try_get("", "href")?,
         icon: row.try_get("", "icon")?,
+        workspace: row.try_get("", "workspace")?,
         group_name: row.try_get("", "group_name")?,
         badge: row.try_get("", "badge")?,
         parent_id: row.try_get("", "parent_id")?,
@@ -207,32 +229,52 @@ fn row_to_menu(row: &sea_orm::QueryResult) -> AppResult<RbacMenuDto> {
     })
 }
 
-/// Seed menu bawaan dan matriks izin CRUD default secara idempoten.
+/// Seed menu bawaan untuk 3 workspace (admin, school, portal) dan matriks izin CRUD default secara idempoten.
 pub async fn seed_rbac_menus(db: &DatabaseConnection) -> AppResult<()> {
-    // (code, label, href, icon, group_name, badge, sort_order, is_external)
-    const DEFAULT_MENUS: &[(&str, &str, &str, &str, &str, Option<&str>, i32, bool)] = &[
-        ("dashboard", "Dashboard", "/dashboard", "LayoutDashboard", "MENU UTAMA", None, 10, false),
-        ("news", "GM-NEWS", "/news", "Newspaper", "MENU UTAMA", None, 20, false),
-        ("learning", "GM-LEARN (LMS)", "/learning", "BookOpen", "MENU UTAMA", None, 30, false),
-        ("exam", "GM-EXAM (CBT)", "/exam", "ClipboardCheck", "MENU UTAMA", Some("CBT"), 40, false),
-        ("career", "GM-CAREER", "/career", "Briefcase", "MENU UTAMA", None, 50, false),
-        ("inspire", "GM-INSPIRE", "/inspire", "Sparkles", "MENU UTAMA", None, 60, false),
-        ("ai", "GEN-BOT (AI)", "/ai", "Bot", "MENU UTAMA", Some("AI"), 70, false),
-        ("schools", "Sekolah Mitra", "/schools", "Building2", "ORGANISASI & DATA", None, 80, false),
-        ("users", "Pengguna & RBAC", "/users", "Users", "ORGANISASI & DATA", None, 90, false),
-        ("rbac", "Matrix Role & Menu", "/rbac", "ShieldCheck", "ORGANISASI & DATA", Some("RBAC"), 95, false),
-        ("certificates", "E-Sertifikat", "/certificates", "Award", "ORGANISASI & DATA", None, 100, false),
-        ("landing", "Landing Page", "/", "Globe", "PORTAL & API", None, 110, false),
-        ("swagger", "OpenAPI Swagger", "/swagger-ui/", "ExternalLink", "PORTAL & API", None, 120, true),
+    // (code, label, href, icon, workspace, group_name, badge, sort_order, is_external)
+    const DEFAULT_MENUS: &[(&str, &str, &str, &str, &str, &str, Option<&str>, i32, bool)] = &[
+        // ===== WORKSPACE ADMIN (Pengelola Sistem / Backoffice CMS) =====
+        ("admin_dashboard", "Dashboard Sistem", "/admin", "LayoutDashboard", "admin", "RINGKASAN", None, 10, false),
+        ("news", "CMS Berita & Agenda", "/admin/news", "Newspaper", "admin", "MANAJEMEN KONTEN", Some("CMS"), 20, false),
+        ("learning", "Studio Kurikulum", "/admin/learning", "BookOpen", "admin", "MANAJEMEN KONTEN", None, 30, false),
+        ("inspire", "Moderasi Inspire", "/admin/inspire", "Sparkles", "admin", "MANAJEMEN KONTEN", None, 35, false),
+        ("exam", "Manajemen CBT", "/admin/exam", "ClipboardCheck", "admin", "EVALUASI & TALENTA", Some("CBT"), 40, false),
+        ("certificates", "E-Sertifikat", "/admin/certificates", "Award", "admin", "EVALUASI & TALENTA", None, 50, false),
+        ("career", "Karier & Mitra", "/admin/career", "Briefcase", "admin", "EVALUASI & TALENTA", None, 60, false),
+        ("schools", "Sekolah Mitra", "/admin/schools", "Building2", "admin", "ORGANISASI & RBAC", None, 70, false),
+        ("users", "Pengguna & Peran", "/admin/users", "Users", "admin", "ORGANISASI & RBAC", None, 80, false),
+        ("rbac", "Matrix Role & Menu", "/admin/rbac", "ShieldCheck", "admin", "ORGANISASI & RBAC", Some("RBAC"), 90, false),
+        ("ai", "Tata Kelola AI", "/admin/ai", "Bot", "admin", "SISTEM & AI", Some("AI"), 100, false),
+        ("swagger", "OpenAPI Swagger", "/swagger-ui/", "ExternalLink", "admin", "SISTEM & AI", None, 110, true),
+        // ===== WORKSPACE SCHOOL (Admin Sekolah & Mentor) =====
+        ("school_dashboard", "Dashboard Sekolah", "/school", "LayoutDashboard", "school", "OPERASIONAL SEKOLAH", None, 10, false),
+        ("school_classes", "Kelas & Siswa", "/school/schools", "Building2", "school", "OPERASIONAL SEKOLAH", None, 20, false),
+        ("school_users", "Anggota Sekolah", "/school/users", "Users", "school", "OPERASIONAL SEKOLAH", None, 30, false),
+        ("school_learning", "Pembelajaran & Tugas", "/school/learning", "BookOpen", "school", "AKADEMIK", None, 40, false),
+        ("school_exam", "CBT & Penilaian", "/school/exam", "ClipboardCheck", "school", "AKADEMIK", Some("CBT"), 50, false),
+        ("school_certificates", "Sertifikat Siswa", "/school/certificates", "Award", "school", "AKADEMIK", None, 60, false),
+        ("school_ai", "Asisten Esai AI", "/school/ai", "Bot", "school", "AKADEMIK", Some("AI"), 70, false),
+        // ===== WORKSPACE PORTAL (Peserta: Siswa, Alumni, Recruiter) =====
+        ("dashboard", "Beranda", "/portal", "LayoutDashboard", "portal", "BELAJAR", None, 10, false),
+        ("portal_learning", "Kursus", "/portal/learning", "BookOpen", "portal", "BELAJAR", None, 20, false),
+        ("portal_exam", "Ujian CBT", "/portal/exam", "ClipboardCheck", "portal", "BELAJAR", None, 30, false),
+        ("portal_certificates", "Sertifikat", "/portal/certificates", "Award", "portal", "BELAJAR", None, 40, false),
+        ("portal_news", "Berita", "/portal/news", "Newspaper", "portal", "EKSPLORASI", None, 50, false),
+        ("portal_career", "Karier", "/portal/career", "Briefcase", "portal", "EKSPLORASI", None, 60, false),
+        ("portal_inspire", "Inspirasi", "/portal/inspire", "Sparkles", "portal", "EKSPLORASI", None, 70, false),
+        ("portal_ai", "GEN-Bot", "/portal/ai", "Bot", "portal", "EKSPLORASI", None, 80, false),
+        ("landing", "Beranda Publik", "/", "Globe", "portal", "EKSPLORASI", None, 90, false),
     ];
 
-    for (code, label, href, icon, group_name, badge, sort_order, is_external) in DEFAULT_MENUS {
+    for (code, label, href, icon, workspace, group_name, badge, sort_order, is_external) in
+        DEFAULT_MENUS
+    {
         let id = Uuid::now_v7();
         db.execute_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
             r#"
-            INSERT INTO menus (id, code, label, href, icon, group_name, badge, sort_order, is_external, is_active)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, TRUE)
+            INSERT INTO menus (id, code, label, href, icon, workspace, group_name, badge, sort_order, is_external, is_active)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, TRUE)
             ON CONFLICT (code) DO NOTHING
             "#,
             [
@@ -241,6 +283,7 @@ pub async fn seed_rbac_menus(db: &DatabaseConnection) -> AppResult<()> {
                 (*label).into(),
                 (*href).into(),
                 (*icon).into(),
+                (*workspace).into(),
                 (*group_name).into(),
                 badge.map(str::to_string).into(),
                 (*sort_order).into(),
@@ -252,102 +295,107 @@ pub async fn seed_rbac_menus(db: &DatabaseConnection) -> AppResult<()> {
 
     // (role_code, menu_code, can_create, can_read, can_update, can_delete)
     const DEFAULT_MATRIX: &[(&str, &str, bool, bool, bool, bool)] = &[
-        // super_admin: penuh untuk seluruh menu
-        ("super_admin", "dashboard", true, true, true, true),
+        // ===== super_admin: akses penuh ke semua 3 workspace =====
+        ("super_admin", "admin_dashboard", true, true, true, true),
         ("super_admin", "news", true, true, true, true),
         ("super_admin", "learning", true, true, true, true),
-        ("super_admin", "exam", true, true, true, true),
-        ("super_admin", "career", true, true, true, true),
         ("super_admin", "inspire", true, true, true, true),
-        ("super_admin", "ai", true, true, true, true),
+        ("super_admin", "exam", true, true, true, true),
+        ("super_admin", "certificates", true, true, true, true),
+        ("super_admin", "career", true, true, true, true),
         ("super_admin", "schools", true, true, true, true),
         ("super_admin", "users", true, true, true, true),
         ("super_admin", "rbac", true, true, true, true),
-        ("super_admin", "certificates", true, true, true, true),
-        ("super_admin", "landing", true, true, true, true),
+        ("super_admin", "ai", true, true, true, true),
         ("super_admin", "swagger", true, true, true, true),
-        // admin
-        ("admin", "dashboard", false, true, false, false),
+        ("super_admin", "school_dashboard", true, true, true, true),
+        ("super_admin", "school_classes", true, true, true, true),
+        ("super_admin", "school_users", true, true, true, true),
+        ("super_admin", "school_learning", true, true, true, true),
+        ("super_admin", "school_exam", true, true, true, true),
+        ("super_admin", "school_certificates", true, true, true, true),
+        ("super_admin", "school_ai", true, true, true, true),
+        ("super_admin", "dashboard", true, true, true, true),
+        ("super_admin", "portal_learning", true, true, true, true),
+        ("super_admin", "portal_exam", true, true, true, true),
+        ("super_admin", "portal_certificates", true, true, true, true),
+        ("super_admin", "portal_news", true, true, true, true),
+        ("super_admin", "portal_career", true, true, true, true),
+        ("super_admin", "portal_inspire", true, true, true, true),
+        ("super_admin", "portal_ai", true, true, true, true),
+        ("super_admin", "landing", true, true, true, true),
+        // ===== admin =====
+        ("admin", "admin_dashboard", false, true, false, false),
         ("admin", "news", true, true, true, true),
         ("admin", "learning", true, true, true, true),
-        ("admin", "exam", true, true, true, true),
-        ("admin", "career", true, true, true, false),
         ("admin", "inspire", true, true, true, true),
-        ("admin", "ai", true, true, true, false),
+        ("admin", "exam", true, true, true, true),
+        ("admin", "certificates", true, true, true, true),
+        ("admin", "career", true, true, true, false),
         ("admin", "schools", true, true, true, true),
         ("admin", "users", true, true, true, false),
         ("admin", "rbac", false, true, false, false),
-        ("admin", "certificates", true, true, true, true),
-        ("admin", "landing", false, true, false, false),
+        ("admin", "ai", true, true, true, false),
         ("admin", "swagger", false, true, false, false),
-        // content_editor
-        ("content_editor", "dashboard", false, true, false, false),
+        // ===== content_editor =====
+        ("content_editor", "admin_dashboard", false, true, false, false),
         ("content_editor", "news", true, true, true, true),
         ("content_editor", "inspire", true, true, true, true),
         ("content_editor", "ai", true, true, false, false),
-        ("content_editor", "landing", false, true, false, false),
-        // course_manager
-        ("course_manager", "dashboard", false, true, false, false),
+        // ===== course_manager =====
+        ("course_manager", "admin_dashboard", false, true, false, false),
         ("course_manager", "learning", true, true, true, true),
         ("course_manager", "certificates", true, true, true, false),
         ("course_manager", "ai", true, true, false, false),
-        ("course_manager", "landing", false, true, false, false),
-        // exam_manager
-        ("exam_manager", "dashboard", false, true, false, false),
+        // ===== exam_manager =====
+        ("exam_manager", "admin_dashboard", false, true, false, false),
         ("exam_manager", "exam", true, true, true, true),
         ("exam_manager", "certificates", true, true, true, true),
         ("exam_manager", "ai", true, true, false, false),
-        ("exam_manager", "landing", false, true, false, false),
-        // career_advisor
-        ("career_advisor", "dashboard", false, true, false, false),
+        // ===== career_advisor =====
+        ("career_advisor", "admin_dashboard", false, true, false, false),
         ("career_advisor", "career", true, true, true, false),
         ("career_advisor", "ai", true, true, false, false),
-        ("career_advisor", "landing", false, true, false, false),
-        // school_admin
-        ("school_admin", "dashboard", false, true, false, false),
-        ("school_admin", "news", false, true, false, false),
-        ("school_admin", "learning", false, true, false, false),
-        ("school_admin", "exam", false, true, false, false),
-        ("school_admin", "ai", true, true, false, false),
-        ("school_admin", "schools", true, true, true, false),
-        ("school_admin", "users", true, true, true, false),
-        ("school_admin", "certificates", false, true, false, false),
-        ("school_admin", "landing", false, true, false, false),
-        // mentor
-        ("mentor", "dashboard", false, true, false, false),
-        ("mentor", "news", false, true, false, false),
-        ("mentor", "learning", true, true, true, false),
-        ("mentor", "exam", true, true, true, false),
-        ("mentor", "inspire", false, true, false, false),
-        ("mentor", "ai", true, true, true, false),
-        ("mentor", "schools", false, true, false, false),
-        ("mentor", "users", false, true, false, false),
-        ("mentor", "certificates", false, true, false, false),
-        ("mentor", "landing", false, true, false, false),
-        // student
+        // ===== school_admin (Workspace Sekolah) =====
+        ("school_admin", "school_dashboard", false, true, false, false),
+        ("school_admin", "school_classes", true, true, true, false),
+        ("school_admin", "school_users", true, true, true, false),
+        ("school_admin", "school_learning", false, true, false, false),
+        ("school_admin", "school_exam", false, true, false, false),
+        ("school_admin", "school_certificates", false, true, false, false),
+        ("school_admin", "school_ai", true, true, false, false),
+        // ===== mentor (Workspace Sekolah) =====
+        ("mentor", "school_dashboard", false, true, false, false),
+        ("mentor", "school_classes", false, true, false, false),
+        ("mentor", "school_users", false, true, false, false),
+        ("mentor", "school_learning", true, true, true, false),
+        ("mentor", "school_exam", true, true, true, false),
+        ("mentor", "school_certificates", false, true, false, false),
+        ("mentor", "school_ai", true, true, true, false),
+        // ===== student (Workspace Portal) =====
         ("student", "dashboard", false, true, false, false),
-        ("student", "news", true, true, false, false),
-        ("student", "learning", true, true, false, false),
-        ("student", "exam", true, true, false, false),
-        ("student", "career", true, true, false, false),
-        ("student", "inspire", true, true, false, false),
-        ("student", "ai", true, true, false, false),
-        ("student", "certificates", false, true, false, false),
+        ("student", "portal_learning", true, true, false, false),
+        ("student", "portal_exam", true, true, false, false),
+        ("student", "portal_certificates", false, true, false, false),
+        ("student", "portal_news", true, true, false, false),
+        ("student", "portal_career", true, true, false, false),
+        ("student", "portal_inspire", true, true, false, false),
+        ("student", "portal_ai", true, true, false, false),
         ("student", "landing", false, true, false, false),
-        // alumni
+        // ===== alumni (Workspace Portal) =====
         ("alumni", "dashboard", false, true, false, false),
-        ("alumni", "news", true, true, false, false),
-        ("alumni", "learning", true, true, false, false),
-        ("alumni", "exam", true, true, false, false),
-        ("alumni", "career", true, true, true, true),
-        ("alumni", "inspire", true, true, false, false),
-        ("alumni", "ai", true, true, false, false),
-        ("alumni", "certificates", false, true, false, false),
+        ("alumni", "portal_learning", true, true, false, false),
+        ("alumni", "portal_exam", true, true, false, false),
+        ("alumni", "portal_certificates", false, true, false, false),
+        ("alumni", "portal_news", true, true, false, false),
+        ("alumni", "portal_career", true, true, true, true),
+        ("alumni", "portal_inspire", true, true, false, false),
+        ("alumni", "portal_ai", true, true, false, false),
         ("alumni", "landing", false, true, false, false),
-        // recruiter
+        // ===== recruiter (Workspace Portal) =====
         ("recruiter", "dashboard", false, true, false, false),
-        ("recruiter", "news", false, true, false, false),
-        ("recruiter", "career", true, true, true, false),
+        ("recruiter", "portal_career", true, true, true, false),
+        ("recruiter", "portal_news", false, true, false, false),
         ("recruiter", "landing", false, true, false, false),
     ];
 
@@ -422,31 +470,74 @@ pub async fn check_menu_permission(
 pub async fn get_my_menus(
     db: &DatabaseConnection,
     auth: &AuthUser,
+    workspace: Option<&str>,
 ) -> AppResult<Vec<MyMenuItemDto>> {
+    let ws_filter = match workspace.map(str::trim).filter(|s| !s.is_empty() && *s != "all") {
+        Some(raw) => Some(normalize_workspace(raw)?),
+        None => None,
+    };
+
     let rows = if auth.has_role("super_admin") {
-        db.query_all_raw(Statement::from_string(
+        if let Some(ws) = ws_filter {
+            db.query_all_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                r#"
+                SELECT
+                    m.id, m.code, m.label, m.href, m.icon, m.workspace,
+                    m.group_name, m.badge, m.parent_id, m.sort_order, m.is_external,
+                    TRUE AS can_create, TRUE AS can_read, TRUE AS can_update, TRUE AS can_delete
+                FROM menus m
+                WHERE m.is_active = TRUE AND m.workspace = $1
+                ORDER BY m.sort_order ASC, m.label ASC
+                "#,
+                [ws.into()],
+            ))
+            .await?
+        } else {
+            db.query_all_raw(Statement::from_string(
+                DbBackend::Postgres,
+                r#"
+                SELECT
+                    m.id, m.code, m.label, m.href, m.icon, m.workspace,
+                    m.group_name, m.badge, m.parent_id, m.sort_order, m.is_external,
+                    TRUE AS can_create, TRUE AS can_read, TRUE AS can_update, TRUE AS can_delete
+                FROM menus m
+                WHERE m.is_active = TRUE
+                ORDER BY
+                    CASE m.workspace WHEN 'admin' THEN 0 WHEN 'school' THEN 1 ELSE 2 END,
+                    m.sort_order ASC, m.label ASC
+                "#
+                .to_string(),
+            ))
+            .await?
+        }
+    } else if let Some(ws) = ws_filter {
+        db.query_all_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
             r#"
             SELECT
-                m.id,
-                m.code,
-                m.label,
-                m.href,
-                m.icon,
-                m.group_name,
-                m.badge,
-                m.parent_id,
-                m.sort_order,
-                m.is_external,
-                TRUE AS can_create,
-                TRUE AS can_read,
-                TRUE AS can_update,
-                TRUE AS can_delete
+                m.id, m.code, m.label, m.href, m.icon, m.workspace,
+                m.group_name, m.badge, m.parent_id, m.sort_order, m.is_external,
+                BOOL_OR(rmp.can_create) AS can_create,
+                BOOL_OR(rmp.can_read) AS can_read,
+                BOOL_OR(rmp.can_update) AS can_update,
+                BOOL_OR(rmp.can_delete) AS can_delete
             FROM menus m
-            WHERE m.is_active = TRUE
+            INNER JOIN role_menu_permissions rmp ON rmp.menu_id = m.id
+            INNER JOIN user_roles ur ON ur.role_id = rmp.role_id
+            WHERE ur.user_id = $1
+              AND m.is_active = TRUE
+              AND m.workspace = $2
+            GROUP BY
+                m.id, m.code, m.label, m.href, m.icon, m.workspace,
+                m.group_name, m.badge, m.parent_id, m.sort_order, m.is_external
+            HAVING BOOL_OR(rmp.can_read) = TRUE
+                OR BOOL_OR(rmp.can_create) = TRUE
+                OR BOOL_OR(rmp.can_update) = TRUE
+                OR BOOL_OR(rmp.can_delete) = TRUE
             ORDER BY m.sort_order ASC, m.label ASC
-            "#
-            .to_string(),
+            "#,
+            [auth.user_id.into(), ws.into()],
         ))
         .await?
     } else {
@@ -454,16 +545,8 @@ pub async fn get_my_menus(
             DbBackend::Postgres,
             r#"
             SELECT
-                m.id,
-                m.code,
-                m.label,
-                m.href,
-                m.icon,
-                m.group_name,
-                m.badge,
-                m.parent_id,
-                m.sort_order,
-                m.is_external,
+                m.id, m.code, m.label, m.href, m.icon, m.workspace,
+                m.group_name, m.badge, m.parent_id, m.sort_order, m.is_external,
                 BOOL_OR(rmp.can_create) AS can_create,
                 BOOL_OR(rmp.can_read) AS can_read,
                 BOOL_OR(rmp.can_update) AS can_update,
@@ -474,13 +557,15 @@ pub async fn get_my_menus(
             WHERE ur.user_id = $1
               AND m.is_active = TRUE
             GROUP BY
-                m.id, m.code, m.label, m.href, m.icon,
+                m.id, m.code, m.label, m.href, m.icon, m.workspace,
                 m.group_name, m.badge, m.parent_id, m.sort_order, m.is_external
             HAVING BOOL_OR(rmp.can_read) = TRUE
                 OR BOOL_OR(rmp.can_create) = TRUE
                 OR BOOL_OR(rmp.can_update) = TRUE
                 OR BOOL_OR(rmp.can_delete) = TRUE
-            ORDER BY m.sort_order ASC, m.label ASC
+            ORDER BY
+                CASE m.workspace WHEN 'admin' THEN 0 WHEN 'school' THEN 1 ELSE 2 END,
+                m.sort_order ASC, m.label ASC
             "#,
             [auth.user_id.into()],
         ))
@@ -495,6 +580,7 @@ pub async fn get_my_menus(
             label: row.try_get("", "label")?,
             href: row.try_get("", "href")?,
             icon: row.try_get("", "icon")?,
+            workspace: row.try_get("", "workspace")?,
             group_name: row.try_get("", "group_name")?,
             badge: row.try_get("", "badge")?,
             parent_id: row.try_get("", "parent_id")?,
@@ -670,9 +756,11 @@ pub async fn list_menus(db: &DatabaseConnection) -> AppResult<Vec<RbacMenuDto>> 
         .query_all_raw(Statement::from_string(
             DbBackend::Postgres,
             r#"
-            SELECT id, code, label, href, icon, group_name, badge, parent_id, sort_order, is_external, is_active, created_at, updated_at
+            SELECT id, code, label, href, icon, workspace, group_name, badge, parent_id, sort_order, is_external, is_active, created_at, updated_at
             FROM menus
-            ORDER BY sort_order ASC, label ASC
+            ORDER BY
+                CASE workspace WHEN 'admin' THEN 0 WHEN 'school' THEN 1 ELSE 2 END,
+                sort_order ASC, label ASC
             "#
             .to_string(),
         ))
@@ -690,6 +778,7 @@ pub async fn create_menu(
     req: UpsertMenuRequest,
 ) -> AppResult<RbacMenuDto> {
     let code = normalize_code(&req.code, "menu")?;
+    let workspace = normalize_workspace(&req.workspace)?;
     let label = req.label.trim();
     let href = req.href.trim();
     if label.len() < 2 || label.len() > 120 {
@@ -736,9 +825,9 @@ pub async fn create_menu(
         .query_one_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
             r#"
-            INSERT INTO menus (id, code, label, href, icon, group_name, badge, parent_id, sort_order, is_external, is_active)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-            RETURNING id, code, label, href, icon, group_name, badge, parent_id, sort_order, is_external, is_active, created_at, updated_at
+            INSERT INTO menus (id, code, label, href, icon, workspace, group_name, badge, parent_id, sort_order, is_external, is_active)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+            RETURNING id, code, label, href, icon, workspace, group_name, badge, parent_id, sort_order, is_external, is_active, created_at, updated_at
             "#,
             [
                 id.into(),
@@ -746,6 +835,7 @@ pub async fn create_menu(
                 label.to_string().into(),
                 href.to_string().into(),
                 icon.into(),
+                workspace.into(),
                 group_name.into(),
                 badge.into(),
                 req.parent_id.into(),
@@ -780,6 +870,7 @@ pub async fn update_menu(
     req: UpsertMenuRequest,
 ) -> AppResult<RbacMenuDto> {
     let code = normalize_code(&req.code, "menu")?;
+    let workspace = normalize_workspace(&req.workspace)?;
     let label = req.label.trim();
     let href = req.href.trim();
     if label.len() < 2 || label.len() > 120 {
@@ -835,15 +926,16 @@ pub async fn update_menu(
                 label = $3,
                 href = $4,
                 icon = $5,
-                group_name = $6,
-                badge = $7,
-                parent_id = $8,
-                sort_order = $9,
-                is_external = $10,
-                is_active = $11,
+                workspace = $6,
+                group_name = $7,
+                badge = $8,
+                parent_id = $9,
+                sort_order = $10,
+                is_external = $11,
+                is_active = $12,
                 updated_at = NOW()
             WHERE id = $1
-            RETURNING id, code, label, href, icon, group_name, badge, parent_id, sort_order, is_external, is_active, created_at, updated_at
+            RETURNING id, code, label, href, icon, workspace, group_name, badge, parent_id, sort_order, is_external, is_active, created_at, updated_at
             "#,
             [
                 menu_id.into(),
@@ -851,6 +943,7 @@ pub async fn update_menu(
                 label.to_string().into(),
                 href.to_string().into(),
                 icon.into(),
+                workspace.into(),
                 group_name.into(),
                 badge.into(),
                 req.parent_id.into(),
@@ -876,9 +969,12 @@ pub async fn delete_menu(db: &DatabaseConnection, menu_id: Uuid) -> AppResult<()
         .ok_or_else(|| AppError::NotFound("Menu tidak ditemukan".to_string()))?;
 
     let code: String = existing.try_get("", "code")?;
-    if code == "rbac" || code == "dashboard" {
+    if matches!(
+        code.as_str(),
+        "rbac" | "dashboard" | "admin_dashboard" | "school_dashboard"
+    ) {
         return Err(AppError::BadRequest(
-            "Menu inti sistem (Dashboard & Matrix Role) tidak dapat dihapus".to_string(),
+            "Menu inti sistem tidak dapat dihapus".to_string(),
         ));
     }
 
@@ -957,7 +1053,6 @@ pub async fn update_role_matrix(
         let mut can_update = item.can_update;
         let mut can_delete = item.can_delete;
 
-        // Jaga agar super_admin tidak kehilangan akses ke halaman RBAC
         if role_code == "super_admin" && rbac_menu_id == Some(item.menu_id) {
             can_create = true;
             can_read = true;
@@ -1073,7 +1168,6 @@ pub async fn update_user_roles(
         ));
     }
 
-    // Validasi semua kode peran ada di database
     let mut role_ids: Vec<(Uuid, String)> = Vec::with_capacity(clean_codes.len());
     for code in &clean_codes {
         let row = db

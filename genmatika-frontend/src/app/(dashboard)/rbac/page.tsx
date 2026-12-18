@@ -38,13 +38,20 @@ import {
   useUpdateRbacRoleMutation,
   useUpdateRoleMatrixMutation,
 } from "@/store/api/baseApi";
-import type { RbacMenu, RbacRole, RoleMenuPermission } from "@/lib/types";
+import type { RbacMenu, RbacRole, RoleMenuPermission, WorkspaceKey } from "@/lib/types";
 import { MENU_ICON_OPTIONS, resolveMenuIcon } from "@/lib/menu-icons";
 import { getApiErrorMessage } from "@/lib/api-error";
 import { notify } from "@/lib/notify";
 
 type TabKey = "matrix" | "menus" | "roles";
 type CrudField = "can_create" | "can_read" | "can_update" | "can_delete";
+type WorkspaceFilter = "all" | WorkspaceKey;
+
+const WORKSPACE_LABELS: Record<WorkspaceKey, string> = {
+  admin: "Backoffice",
+  school: "Sekolah",
+  portal: "Portal",
+};
 
 interface CrudFlags {
   can_create: boolean;
@@ -60,7 +67,18 @@ const EMPTY_CRUD: CrudFlags = {
   can_delete: false,
 };
 
-const GROUP_OPTIONS = ["MENU UTAMA", "ORGANISASI & DATA", "PORTAL & API"];
+const GROUP_OPTIONS = [
+  "RINGKASAN",
+  "MANAJEMEN KONTEN",
+  "EVALUASI & TALENTA",
+  "ORGANISASI & RBAC",
+  "SISTEM & AI",
+  "OPERASIONAL SEKOLAH",
+  "AKADEMIK",
+  "BELAJAR",
+  "EKSPLORASI",
+  "MENU UTAMA",
+];
 
 export default function RbacMatrixPage() {
   const user = useAppSelector((s) => s.auth.user);
@@ -69,6 +87,7 @@ export default function RbacMatrixPage() {
   const canViewRbac = isSuperAdmin || roles.includes("admin");
 
   const [tab, setTab] = useState<TabKey>("matrix");
+  const [workspaceFilter, setWorkspaceFilter] = useState<WorkspaceFilter>("all");
   const [selectedRoleId, setSelectedRoleId] = useState<string>("");
   const [draftPerms, setDraftPerms] = useState<Record<string, CrudFlags>>({});
   const [dirty, setDirty] = useState(false);
@@ -83,7 +102,8 @@ export default function RbacMatrixPage() {
     label: "",
     href: "",
     icon: "Circle",
-    group_name: "MENU UTAMA",
+    workspace: "admin" as WorkspaceKey,
+    group_name: "MANAJEMEN KONTEN",
     badge: "",
     sort_order: 100,
     is_external: false,
@@ -164,17 +184,23 @@ export default function RbacMatrixPage() {
     [matrixRoles, selectedRoleId],
   );
 
+  const visibleMatrixMenus = useMemo(() => {
+    if (workspaceFilter === "all") return matrixMenus;
+    return matrixMenus.filter((m) => m.workspace === workspaceFilter);
+  }, [matrixMenus, workspaceFilter]);
+
   const filteredMenus = useMemo(() => {
     const q = menuSearch.trim().toLowerCase();
-    if (!q) return matrixMenus;
-    return matrixMenus.filter(
-      (m) =>
+    return visibleMatrixMenus.filter((m) => {
+      if (!q) return true;
+      return (
         m.label.toLowerCase().includes(q) ||
         m.code.toLowerCase().includes(q) ||
         m.href.toLowerCase().includes(q) ||
-        m.group_name.toLowerCase().includes(q),
-    );
-  }, [matrixMenus, menuSearch]);
+        m.group_name.toLowerCase().includes(q)
+      );
+    });
+  }, [visibleMatrixMenus, menuSearch]);
 
   const toggleCell = (menuId: string, field: CrudField) => {
     if (!isSuperAdmin) return;
@@ -213,10 +239,11 @@ export default function RbacMatrixPage() {
   const toggleColumnAll = (field: CrudField) => {
     if (!isSuperAdmin) return;
     const allChecked =
-      matrixMenus.length > 0 && matrixMenus.every((m) => Boolean(draftPerms[m.id]?.[field]));
+      visibleMatrixMenus.length > 0 &&
+      visibleMatrixMenus.every((m) => Boolean(draftPerms[m.id]?.[field]));
     setDraftPerms((prev) => {
       const copy: Record<string, CrudFlags> = { ...prev };
-      for (const m of matrixMenus) {
+      for (const m of visibleMatrixMenus) {
         const current = copy[m.id] ?? { ...EMPTY_CRUD };
         if (field === "can_read" && allChecked) {
           copy[m.id] = { ...EMPTY_CRUD };
@@ -251,12 +278,14 @@ export default function RbacMatrixPage() {
 
   const openCreateMenu = () => {
     setEditingMenu(null);
+    const defaultWs: WorkspaceKey = workspaceFilter === "all" ? "admin" : workspaceFilter;
     setMenuForm({
       code: "",
       label: "",
-      href: "/",
+      href: defaultWs === "admin" ? "/admin/" : defaultWs === "school" ? "/school/" : "/portal/",
       icon: "Circle",
-      group_name: "MENU UTAMA",
+      workspace: defaultWs,
+      group_name: defaultWs === "admin" ? "MANAJEMEN KONTEN" : defaultWs === "school" ? "OPERASIONAL SEKOLAH" : "BELAJAR",
       badge: "",
       sort_order: (matrixMenus.length + 1) * 10,
       is_external: false,
@@ -272,6 +301,7 @@ export default function RbacMatrixPage() {
       label: menu.label,
       href: menu.href,
       icon: menu.icon,
+      workspace: menu.workspace,
       group_name: menu.group_name,
       badge: menu.badge ?? "",
       sort_order: menu.sort_order,
@@ -292,6 +322,7 @@ export default function RbacMatrixPage() {
       label: menuForm.label.trim(),
       href: menuForm.href.trim(),
       icon: menuForm.icon,
+      workspace: menuForm.workspace,
       group_name: menuForm.group_name.trim().toUpperCase() || "MENU UTAMA",
       badge: menuForm.badge.trim() || null,
       sort_order: Number(menuForm.sort_order) || 0,
@@ -457,14 +488,29 @@ export default function RbacMatrixPage() {
           })}
         </div>
 
-        {tab === "matrix" && (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setShowOverview((v) => !v)}
-          >
-            {showOverview ? "Tampilan Editor Per Peran" : "Ringkasan Semua Peran"}
-          </Button>
+        {(tab === "matrix" || tab === "menus") && (
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={workspaceFilter}
+              onChange={(e) => setWorkspaceFilter(e.target.value as WorkspaceFilter)}
+              aria-label="Filter workspace"
+              className="h-8 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 text-xs font-medium text-[var(--text-primary)]"
+            >
+              <option value="all">Semua Workspace</option>
+              <option value="admin">Backoffice Pusat (admin)</option>
+              <option value="school">Workspace Sekolah (school)</option>
+              <option value="portal">Portal Peserta (portal)</option>
+            </select>
+            {tab === "matrix" && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setShowOverview((v) => !v)}
+              >
+                {showOverview ? "Tampilan Editor Per Peran" : "Ringkasan Semua Peran"}
+              </Button>
+            )}
+          </div>
         )}
       </div>
 
@@ -630,7 +676,7 @@ export default function RbacMatrixPage() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[var(--border-subtle)]">
-                        {matrixMenus.map((menu) => {
+                        {visibleMatrixMenus.map((menu) => {
                           const Icon = resolveMenuIcon(menu.icon);
                           const flags = draftPerms[menu.id] ?? EMPTY_CRUD;
                           const allChecked =
@@ -654,6 +700,9 @@ export default function RbacMatrixPage() {
                                   <div className="min-w-0">
                                     <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
                                       <span className="truncate">{menu.label}</span>
+                                      <Badge variant="outline" className="text-[10px]">
+                                        {WORKSPACE_LABELS[menu.workspace]}
+                                      </Badge>
                                       {!menu.is_active && (
                                         <Badge variant="outline" className="text-[10px]">
                                           Nonaktif
@@ -750,7 +799,7 @@ export default function RbacMatrixPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--border-subtle)]">
-                      {matrixMenus.map((m) => (
+                      {visibleMatrixMenus.map((m) => (
                         <tr key={m.id}>
                           <td className="sticky left-0 z-10 bg-[var(--bg-card)] px-4 py-2.5 font-medium text-[var(--text-primary)]">
                             {m.label}
@@ -818,6 +867,7 @@ export default function RbacMatrixPage() {
                       <tr>
                         <th className="px-4 py-3">Urutan</th>
                         <th className="px-4 py-3">Menu</th>
+                        <th className="px-4 py-3">Workspace</th>
                         <th className="px-4 py-3">Kode</th>
                         <th className="px-4 py-3">Rute</th>
                         <th className="px-4 py-3">Grup</th>
@@ -828,7 +878,11 @@ export default function RbacMatrixPage() {
                     <tbody className="divide-y divide-[var(--border-subtle)]">
                       {filteredMenus.map((menu) => {
                         const Icon = resolveMenuIcon(menu.icon);
-                        const isCore = menu.code === "dashboard" || menu.code === "rbac";
+                        const isCore =
+                          menu.code === "dashboard" ||
+                          menu.code === "rbac" ||
+                          menu.code === "admin_dashboard" ||
+                          menu.code === "school_dashboard";
                         return (
                           <tr
                             key={menu.id}
@@ -845,6 +899,9 @@ export default function RbacMatrixPage() {
                                 </span>
                                 {menu.badge && <Badge variant="orange">{menu.badge}</Badge>}
                               </div>
+                            </td>
+                            <td className="px-4 py-2.5">
+                              <Badge variant="outline">{WORKSPACE_LABELS[menu.workspace]}</Badge>
                             </td>
                             <td className="px-4 py-2.5 font-mono text-[var(--text-secondary)]">
                               {menu.code}
@@ -1036,12 +1093,18 @@ export default function RbacMatrixPage() {
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-semibold">Rute (Href)</label>
-                <Input
-                  value={menuForm.href}
-                  onChange={(e) => setMenuForm((s) => ({ ...s, href: e.target.value }))}
-                  placeholder="/reports"
-                />
+                <label className="mb-1 block text-xs font-semibold">Workspace</label>
+                <select
+                  value={menuForm.workspace}
+                  onChange={(e) =>
+                    setMenuForm((s) => ({ ...s, workspace: e.target.value as WorkspaceKey }))
+                  }
+                  className="h-10 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-primary)]"
+                >
+                  <option value="admin">Backoffice Pusat (admin)</option>
+                  <option value="school">Workspace Sekolah (school)</option>
+                  <option value="portal">Portal Peserta (portal)</option>
+                </select>
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold">Ikon</label>
@@ -1057,6 +1120,15 @@ export default function RbacMatrixPage() {
                   ))}
                 </select>
               </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold">Rute (Href)</label>
+              <Input
+                value={menuForm.href}
+                onChange={(e) => setMenuForm((s) => ({ ...s, href: e.target.value }))}
+                placeholder="/admin/reports"
+              />
             </div>
 
             <div className="grid gap-3 sm:grid-cols-3">

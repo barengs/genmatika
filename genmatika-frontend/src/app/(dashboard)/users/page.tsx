@@ -193,7 +193,7 @@ export default function UsersPage() {
         actions={
           (isSuperAdmin || currentUser?.roles?.includes("admin")) && (
             <Button variant="default" size="sm" asChild>
-              <Link href="/rbac">
+              <Link href="/admin/rbac">
                 <ShieldCheck className="h-4 w-4" />
                 Matrix Role & Menu
               </Link>

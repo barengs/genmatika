@@ -31,6 +31,7 @@ import type {
   CheatEventRequest,
   CheatEventResult,
   ClassItem,
+  CmsCommentItem,
   ConsentRecord,
   ConsentRecordRequest,
   ContentReport,
@@ -67,6 +68,7 @@ import type {
   JobPosting,
   LessonItem,
   LoginRequest,
+  ModerateCommentRequest,
   Motivation,
   MyMenuItem,
   NewsCategory,
@@ -97,6 +99,7 @@ import type {
   UpdateUserRolesRequest,
   UpsertAlumniProfileRequest,
   UpsertArticleRequest,
+  UpsertNewsCategoryRequest,
   UpsertPortfolioRequest,
   UpsertQuoteRequest,
   UpsertRbacMenuRequest,
@@ -353,6 +356,21 @@ export const baseApi = createApi({
       query: () => "/news/categories",
       providesTags: ["News"],
     }),
+    createNewsCategory: builder.mutation<ApiResponse<NewsCategory>, UpsertNewsCategoryRequest>({
+      query: (body) => ({ url: "/news/categories", method: "POST", body }),
+      invalidatesTags: ["News"],
+    }),
+    updateNewsCategory: builder.mutation<
+      ApiResponse<NewsCategory>,
+      { id: string; body: UpsertNewsCategoryRequest }
+    >({
+      query: ({ id, body }) => ({ url: `/news/categories/${id}`, method: "PUT", body }),
+      invalidatesTags: ["News"],
+    }),
+    deleteNewsCategory: builder.mutation<ApiResponse<{ deleted: boolean }>, string>({
+      query: (id) => ({ url: `/news/categories/${id}`, method: "DELETE" }),
+      invalidatesTags: ["News"],
+    }),
     getNews: builder.query<ApiResponse<ArticleListItem[]>, TableQueryParams | void>({
       query: (params) => `/news${buildQueryString(params || undefined)}`,
       providesTags: ["News"],
@@ -363,6 +381,35 @@ export const baseApi = createApi({
     }),
     createArticle: builder.mutation<ApiResponse<ArticleDetail>, UpsertArticleRequest>({
       query: (body) => ({ url: "/news", method: "POST", body }),
+      invalidatesTags: ["News"],
+    }),
+    updateArticle: builder.mutation<
+      ApiResponse<ArticleDetail>,
+      { id: string; body: UpsertArticleRequest }
+    >({
+      query: ({ id, body }) => ({ url: `/news/articles/${id}`, method: "PUT", body }),
+      invalidatesTags: ["News"],
+    }),
+    deleteArticle: builder.mutation<ApiResponse<{ deleted: boolean }>, string>({
+      query: (id) => ({ url: `/news/articles/${id}`, method: "DELETE" }),
+      invalidatesTags: ["News"],
+    }),
+    getNewsCommentsCms: builder.query<ApiResponse<CmsCommentItem[]>, { status?: string } | void>({
+      query: (params) => {
+        const st = params?.status && params.status !== "all" ? `?status=${encodeURIComponent(params.status)}` : "";
+        return `/news/comments${st}`;
+      },
+      providesTags: ["News"],
+    }),
+    moderateNewsComment: builder.mutation<
+      ApiResponse<CmsCommentItem>,
+      { id: string; body: ModerateCommentRequest }
+    >({
+      query: ({ id, body }) => ({ url: `/news/comments/${id}`, method: "PUT", body }),
+      invalidatesTags: ["News"],
+    }),
+    deleteNewsComment: builder.mutation<ApiResponse<{ deleted: boolean }>, string>({
+      query: (id) => ({ url: `/news/comments/${id}`, method: "DELETE" }),
       invalidatesTags: ["News"],
     }),
     toggleArticleInteraction: builder.mutation<
@@ -393,6 +440,10 @@ export const baseApi = createApi({
     }),
     createEvent: builder.mutation<ApiResponse<EventItem>, CreateEventRequest>({
       query: (body) => ({ url: "/events", method: "POST", body }),
+      invalidatesTags: ["Events"],
+    }),
+    deleteEvent: builder.mutation<ApiResponse<{ deleted: boolean }>, string>({
+      query: (id) => ({ url: `/events/${id}`, method: "DELETE" }),
       invalidatesTags: ["Events"],
     }),
 
@@ -1011,13 +1062,23 @@ export const {
   useJoinClassByCodeMutation,
   useGetUsersQuery,
   useGetNewsCategoriesQuery,
+  useCreateNewsCategoryMutation,
+  useUpdateNewsCategoryMutation,
+  useDeleteNewsCategoryMutation,
   useGetNewsQuery,
   useGetArticleBySlugQuery,
+  useLazyGetArticleBySlugQuery,
   useCreateArticleMutation,
+  useUpdateArticleMutation,
+  useDeleteArticleMutation,
+  useGetNewsCommentsCmsQuery,
+  useModerateNewsCommentMutation,
+  useDeleteNewsCommentMutation,
   useToggleArticleInteractionMutation,
   useAddArticleCommentMutation,
   useGetEventsQuery,
   useCreateEventMutation,
+  useDeleteEventMutation,
   useGetCourseCategoriesQuery,
   useGetCoursesQuery,
   useCreateCourseMutation,

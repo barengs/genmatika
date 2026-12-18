@@ -232,6 +232,29 @@ export interface NewsCategory {
   name: string;
   slug: string;
   description: string;
+  article_count?: number;
+}
+
+export interface UpsertNewsCategoryRequest {
+  name: string;
+  slug?: string;
+  description?: string;
+}
+
+export interface CmsCommentItem {
+  id: string;
+  article_id: string;
+  article_title: string;
+  article_slug: string;
+  user_id: string;
+  user_name: string;
+  body: string;
+  status: "visible" | "hidden" | "flagged" | string;
+  created_at: string;
+}
+
+export interface ModerateCommentRequest {
+  status: "visible" | "hidden" | "flagged";
 }
 
 export interface ArticleListItem {
@@ -239,6 +262,7 @@ export interface ArticleListItem {
   title: string;
   slug: string;
   excerpt: string;
+  category_id?: string | null;
   category_name?: string | null;
   category_slug?: string | null;
   author_name: string;
@@ -1484,12 +1508,15 @@ export interface RbacRole {
   menu_count: number;
 }
 
+export type WorkspaceKey = "admin" | "school" | "portal";
+
 export interface RbacMenu {
   id: string;
   code: string;
   label: string;
   href: string;
   icon: string;
+  workspace: WorkspaceKey;
   group_name: string;
   badge?: string | null;
   parent_id?: string | null;
@@ -1515,6 +1542,7 @@ export interface MyMenuItem {
   label: string;
   href: string;
   icon: string;
+  workspace: WorkspaceKey;
   group_name: string;
   badge?: string | null;
   parent_id?: string | null;
@@ -1548,6 +1576,7 @@ export interface UpsertRbacMenuRequest {
   label: string;
   href: string;
   icon: string;
+  workspace: WorkspaceKey;
   group_name: string;
   badge?: string | null;
   parent_id?: string | null;

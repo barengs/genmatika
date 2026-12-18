@@ -2,7 +2,7 @@ use axum::{
     Json,
     extract::{Path, Query, State},
     http::StatusCode,
-    routing::{get, post},
+    routing::{delete, get, post, put},
 };
 use loco_rs::{app::AppContext, controller::Routes};
 use serde::Deserialize;
@@ -13,11 +13,18 @@ use crate::{
     error::AppResult,
     middlewares::{AuthUser, OptionalAuthUser},
     services::news_service::{
-        self, ArticleCommentDto, ArticleDetailDto, ArticleListItemDto, CreateCommentRequest,
-        CreateEventRequest, EventDto, InteractionRequest, InteractionResultDto, NewsCategoryDto,
-        UpsertArticleRequest,
+        self, ArticleCommentDto, ArticleDetailDto, ArticleListItemDto, CmsCommentDto,
+        CreateCommentRequest, CreateEventRequest, EventDto, InteractionRequest,
+        InteractionResultDto, ModerateCommentRequest, NewsCategoryDto, UpsertArticleRequest,
+        UpsertCategoryRequest,
     },
 };
+
+#[derive(Debug, Deserialize)]
+pub struct CommentsCmsQuery {
+    #[serde(default)]
+    pub status: Option<String>,
+}
 
 #[derive(Debug, Deserialize)]
 pub struct NewsListQuery {
@@ -176,13 +183,200 @@ pub async fn create_event(
     ))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/news/categories",
+    tag = "News",
+    security(("bearer_auth" = [])),
+    request_body = UpsertCategoryRequest,
+    responses((status = 201, description = "Kategori berita dibuat", body = ApiResponse<NewsCategoryDto>))
+)]
+pub async fn create_category(
+    State(ctx): State<AppContext>,
+    auth: AuthUser,
+    Json(req): Json<UpsertCategoryRequest>,
+) -> AppResult<(StatusCode, Json<ApiResponse<NewsCategoryDto>>)> {
+    let cat = news_service::create_category(&ctx.db, &auth, req).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(ApiResponse::ok("Kategori berita berhasil ditambahkan", cat)),
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/v1/news/categories/{id}",
+    tag = "News",
+    security(("bearer_auth" = [])),
+    params(("id" = Uuid, Path, description = "ID Kategori")),
+    request_body = UpsertCategoryRequest,
+    responses((status = 200, description = "Kategori berita diperbarui", body = ApiResponse<NewsCategoryDto>))
+)]
+pub async fn update_category(
+    State(ctx): State<AppContext>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(req): Json<UpsertCategoryRequest>,
+) -> AppResult<Json<ApiResponse<NewsCategoryDto>>> {
+    let cat = news_service::update_category(&ctx.db, &auth, id, req).await?;
+    Ok(Json(ApiResponse::ok("Kategori berita berhasil diperbarui", cat)))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/v1/news/categories/{id}",
+    tag = "News",
+    security(("bearer_auth" = [])),
+    params(("id" = Uuid, Path, description = "ID Kategori")),
+    responses((status = 200, description = "Kategori berita dihapus"))
+)]
+pub async fn delete_category(
+    State(ctx): State<AppContext>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<ApiResponse<serde_json::Value>>> {
+    news_service::delete_category(&ctx.db, &auth, id).await?;
+    Ok(Json(ApiResponse::ok(
+        "Kategori berita berhasil dihapus",
+        serde_json::json!({ "deleted": true }),
+    )))
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/v1/news/articles/{id}",
+    tag = "News",
+    security(("bearer_auth" = [])),
+    params(("id" = Uuid, Path, description = "ID Artikel")),
+    request_body = UpsertArticleRequest,
+    responses((status = 200, description = "Artikel berita diperbarui", body = ApiResponse<ArticleDetailDto>))
+)]
+pub async fn update_news(
+    State(ctx): State<AppContext>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(req): Json<UpsertArticleRequest>,
+) -> AppResult<Json<ApiResponse<ArticleDetailDto>>> {
+    let article = news_service::update_article(&ctx.db, &auth, id, req).await?;
+    Ok(Json(ApiResponse::ok("Artikel berita berhasil diperbarui", article)))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/v1/news/articles/{id}",
+    tag = "News",
+    security(("bearer_auth" = [])),
+    params(("id" = Uuid, Path, description = "ID Artikel")),
+    responses((status = 200, description = "Artikel berita dihapus"))
+)]
+pub async fn delete_news(
+    State(ctx): State<AppContext>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<ApiResponse<serde_json::Value>>> {
+    news_service::delete_article(&ctx.db, &auth, id).await?;
+    Ok(Json(ApiResponse::ok(
+        "Artikel berita berhasil dihapus",
+        serde_json::json!({ "deleted": true }),
+    )))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/news/comments",
+    tag = "News",
+    security(("bearer_auth" = [])),
+    responses((status = 200, description = "Daftar komentar berita untuk moderasi CMS", body = ApiResponse<Vec<CmsCommentDto>>))
+)]
+pub async fn list_comments_cms(
+    State(ctx): State<AppContext>,
+    auth: AuthUser,
+    Query(query): Query<CommentsCmsQuery>,
+) -> AppResult<Json<ApiResponse<Vec<CmsCommentDto>>>> {
+    let items = news_service::list_comments_cms(&ctx.db, &auth, query.status.as_deref()).await?;
+    Ok(Json(ApiResponse::ok("Daftar komentar berhasil dimuat", items)))
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/v1/news/comments/{id}",
+    tag = "News",
+    security(("bearer_auth" = [])),
+    params(("id" = Uuid, Path, description = "ID Komentar")),
+    request_body = ModerateCommentRequest,
+    responses((status = 200, description = "Status komentar diperbarui", body = ApiResponse<CmsCommentDto>))
+)]
+pub async fn moderate_comment(
+    State(ctx): State<AppContext>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(req): Json<ModerateCommentRequest>,
+) -> AppResult<Json<ApiResponse<CmsCommentDto>>> {
+    let item = news_service::moderate_comment(&ctx.db, &auth, id, req).await?;
+    Ok(Json(ApiResponse::ok("Status komentar berhasil diperbarui", item)))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/v1/news/comments/{id}",
+    tag = "News",
+    security(("bearer_auth" = [])),
+    params(("id" = Uuid, Path, description = "ID Komentar")),
+    responses((status = 200, description = "Komentar dihapus"))
+)]
+pub async fn delete_comment(
+    State(ctx): State<AppContext>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<ApiResponse<serde_json::Value>>> {
+    news_service::delete_comment(&ctx.db, &auth, id).await?;
+    Ok(Json(ApiResponse::ok(
+        "Komentar berhasil dihapus",
+        serde_json::json!({ "deleted": true }),
+    )))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/v1/events/{id}",
+    tag = "News",
+    security(("bearer_auth" = [])),
+    params(("id" = Uuid, Path, description = "ID Agenda")),
+    responses((status = 200, description = "Agenda kegiatan dihapus"))
+)]
+pub async fn delete_event(
+    State(ctx): State<AppContext>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<ApiResponse<serde_json::Value>>> {
+    news_service::delete_event(&ctx.db, &auth, id).await?;
+    Ok(Json(ApiResponse::ok(
+        "Agenda kegiatan berhasil dihapus",
+        serde_json::json!({ "deleted": true }),
+    )))
+}
+
 pub fn routes() -> Routes {
     Routes::new()
         .prefix("/api/v1")
-        .add("/news/categories", get(list_categories))
+        .add("/news/categories", get(list_categories).post(create_category))
+        .add(
+            "/news/categories/{id}",
+            put(update_category).delete(delete_category),
+        )
+        .add("/news/comments", get(list_comments_cms))
+        .add(
+            "/news/comments/{id}",
+            put(moderate_comment).delete(delete_comment),
+        )
+        .add(
+            "/news/articles/{id}",
+            put(update_news).delete(delete_news),
+        )
         .add("/news", get(list_news).post(create_news))
         .add("/news/{slug}", get(get_news))
         .add("/news/{id}/interactions", post(interact_news))
         .add("/news/{id}/comments", post(comment_news))
         .add("/events", get(list_events).post(create_event))
+        .add("/events/{id}", delete(delete_event))
 }

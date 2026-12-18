@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -43,6 +44,12 @@ const createSchoolSchema = z.object({
 type CreateSchoolForm = z.infer<typeof createSchoolSchema>;
 
 export default function SchoolsPage() {
+  const pathname = usePathname();
+  const wsPrefix = pathname.startsWith("/admin")
+    ? "/admin"
+    : pathname.startsWith("/school")
+      ? "/school"
+      : "";
   const user = useAppSelector((s) => s.auth.user);
   const canCreate = user?.roles.some((r) => r === "super_admin" || r === "admin") ?? false;
 
@@ -153,7 +160,7 @@ export default function SchoolsPage() {
         accessorKey: "name",
         header: "Nama Sekolah",
         cell: ({ row }) => (
-          <Link href={`/schools/${row.original.id}`} className="group flex items-center gap-3">
+          <Link href={`${wsPrefix}/schools/${row.original.id}`} className="group flex items-center gap-3">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-[#0B2857]/10 text-[#0B2857] dark:bg-sky-500/15 dark:text-sky-300">
               <Building2 className="h-4 w-4" />
             </div>
@@ -224,7 +231,7 @@ export default function SchoolsPage() {
         enableSorting: false,
         cell: ({ row }) => (
           <Button variant="subtle" size="sm" asChild>
-            <Link href={`/schools/${row.original.id}`}>
+            <Link href={`${wsPrefix}/schools/${row.original.id}`}>
               Kelola
               <ArrowRight className="h-3.5 w-3.5" />
             </Link>

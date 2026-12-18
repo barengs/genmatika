@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   BookOpen,
   CheckCircle2,
@@ -41,6 +41,14 @@ import { getApiErrorMessage } from "@/lib/api-error";
 
 export default function LearningCatalogPage() {
   const router = useRouter();
+  const pathname = usePathname();
+  const wsPrefix = pathname.startsWith("/admin")
+    ? "/admin"
+    : pathname.startsWith("/school")
+      ? "/school"
+      : pathname.startsWith("/portal")
+        ? "/portal"
+        : "";
   const user = useAppSelector((s) => s.auth.user);
   const canManageCourses =
     user?.roles.some((r) => ["super_admin", "admin", "course_manager"].includes(r)) ?? false;
@@ -287,7 +295,7 @@ export default function LearningCatalogPage() {
                   </div>
 
                   <Link
-                    href={`/learning/${course.slug}`}
+                    href={`${wsPrefix}/learning/${course.slug}`}
                     className="mt-3 block text-base font-bold text-[var(--text-primary)] hover:text-[#1688D4]"
                   >
                     {course.title}
@@ -334,7 +342,7 @@ export default function LearningCatalogPage() {
               <div className="border-t border-[var(--border-subtle)] bg-slate-50/60 px-5 py-3.5 dark:bg-slate-900/30">
                 {course.is_enrolled ? (
                   <Button variant="electric" size="sm" className="w-full" asChild>
-                    <Link href={`/learning/${course.slug}`}>
+                    <Link href={`${wsPrefix}/learning/${course.slug}`}>
                       {course.progress_percentage >= 100 ? (
                         <>
                           <CheckCircle2 className="h-4 w-4" /> Ulas Materi (Selesai)
@@ -359,7 +367,7 @@ export default function LearningCatalogPage() {
                       Daftar & Mulai
                     </Button>
                     <Button variant="outline" size="sm" asChild>
-                      <Link href={`/learning/${course.slug}`}>
+                      <Link href={`${wsPrefix}/learning/${course.slug}`}>
                         <BookOpen className="h-4 w-4" />
                       </Link>
                     </Button>

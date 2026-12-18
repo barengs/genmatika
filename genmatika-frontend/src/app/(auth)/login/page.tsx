@@ -15,6 +15,7 @@ import { useAppDispatch } from "@/store";
 import { setCredentials } from "@/store/slices/authSlice";
 import { getApiErrorMessage } from "@/lib/api-error";
 import { notify } from "@/lib/notify";
+import { resolveDefaultWorkspacePath } from "@/lib/workspace";
 
 const loginSchema = z.object({
   email: z.string().email("Masukkan alamat email yang valid"),
@@ -62,7 +63,7 @@ export default function LoginPage() {
           }),
         );
         notify.success(`Selamat datang kembali, ${res.data.user.full_name}.`);
-        router.replace("/dashboard");
+        router.replace(resolveDefaultWorkspacePath(res.data.user.roles));
       }
     } catch (err: unknown) {
       const msg = getApiErrorMessage(err, "Gagal masuk. Periksa kembali email dan kata sandi Anda.");

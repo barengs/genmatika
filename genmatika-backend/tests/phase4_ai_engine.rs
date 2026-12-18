@@ -85,7 +85,7 @@ async fn test_phase4_genbot_pii_rag_sse_and_quota() {
     assert_eq!(json_body(&quota_cfg)["data"]["daily_limit_per_user"], 20);
 
     // Knowledge base terisi dari seed
-    let (status, courses) = call(&router, "GET", "/api/v1/courses?per_page=20", Some(&student), None).await;
+    let (status, courses) = call(&router, "GET", "/api/v1/courses?per_page=100", Some(&student), None).await;
     assert_eq!(status, StatusCode::OK, "courses: {courses}");
     let courses = json_body(&courses);
     let enrolled = courses["data"]

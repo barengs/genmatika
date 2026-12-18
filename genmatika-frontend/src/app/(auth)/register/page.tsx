@@ -14,6 +14,7 @@ import { useAppDispatch } from "@/store";
 import { setCredentials } from "@/store/slices/authSlice";
 import { getApiErrorMessage } from "@/lib/api-error";
 import { notify } from "@/lib/notify";
+import { resolveDefaultWorkspacePath } from "@/lib/workspace";
 
 const registerSchema = z.object({
   full_name: z.string().min(2, "Nama lengkap minimal 2 karakter"),
@@ -59,7 +60,7 @@ export default function RegisterPage() {
           }),
         );
         notify.success("Pendaftaran berhasil. Selamat datang di GENMATIKA!");
-        router.replace("/dashboard");
+        router.replace(resolveDefaultWorkspacePath(res.data.user.roles));
       }
     } catch (err: unknown) {
       const msg = getApiErrorMessage(err, "Pendaftaran gagal. Silakan periksa kembali data Anda.");

@@ -1,20 +1,30 @@
 "use client";
 
 import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { AppSidebar } from "@/components/layout/AppSidebar";
 import { AppTopbar } from "@/components/layout/AppTopbar";
 import { useAppSelector } from "@/store";
+import { useGetMyMenusQuery } from "@/store/api/baseApi";
+import { resolveDefaultWorkspacePath } from "@/lib/workspace";
 
 export function DashboardShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const { isAuthenticated, hydrated } = useAppSelector((s) => s.auth);
+  const pathname = usePathname();
+  const { isAuthenticated, hydrated, user } = useAppSelector((s) => s.auth);
+  const { data: menusRes } = useGetMyMenusQuery(undefined, { skip: !user });
 
   useEffect(() => {
     if (hydrated && !isAuthenticated) {
       router.replace("/login");
     }
   }, [hydrated, isAuthenticated, router]);
+
+  useEffect(() => {
+    if (hydrated && isAuthenticated && user && pathname === "/dashboard") {
+      router.replace(resolveDefaultWorkspacePath(user.roles, menusRes?.data));
+    }
+  }, [hydrated, isAuthenticated, user, pathname, menusRes?.data, router]);
 
   return (
     <div className="flex min-h-screen bg-[var(--bg-page)]">
@@ -25,7 +35,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         <footer className="border-t border-[var(--border-subtle)] bg-[var(--bg-card)] px-6 py-3.5 text-xs text-[var(--text-muted)]">
           <div className="mx-auto flex max-w-[1480px] flex-col items-center justify-between gap-2 sm:flex-row">
             <span>© 2026 GENMATIKA — Generasi Terampil AI & TIK.</span>
-            <span>Arsitektur v2.1 • Next.js + Redux Toolkit + TanStack + Rust Loco.rs</span>
+            <span>Ekosistem Digital Pembelajaran & Talenta</span>
           </div>
         </footer>
       </div>

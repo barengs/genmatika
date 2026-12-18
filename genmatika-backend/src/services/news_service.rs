@@ -17,6 +17,33 @@ pub struct NewsCategoryDto {
     pub name: String,
     pub slug: String,
     pub description: String,
+    pub article_count: i64,
+}
+
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct UpsertCategoryRequest {
+    #[validate(length(min = 2, max = 120))]
+    pub name: String,
+    pub slug: Option<String>,
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct CmsCommentDto {
+    pub id: Uuid,
+    pub article_id: Uuid,
+    pub article_title: String,
+    pub article_slug: String,
+    pub user_id: Uuid,
+    pub user_name: String,
+    pub body: String,
+    pub status: String,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ModerateCommentRequest {
+    pub status: String, // "visible" | "hidden" | "flagged"
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -25,6 +52,7 @@ pub struct ArticleListItemDto {
     pub title: String,
     pub slug: String,
     pub excerpt: String,
+    pub category_id: Option<Uuid>,
     pub category_name: Option<String>,
     pub category_slug: Option<String>,
     pub author_name: String,
@@ -153,7 +181,15 @@ pub async fn list_categories(db: &DatabaseConnection) -> AppResult<Vec<NewsCateg
     let rows = db
         .query_all_raw(Statement::from_string(
             DbBackend::Postgres,
-            "SELECT id, name, slug, description FROM news_categories ORDER BY name ASC".to_string(),
+            r#"
+            SELECT
+                nc.id, nc.name, nc.slug, nc.description,
+                (SELECT COUNT(*)::bigint FROM articles a
+                 WHERE a.category_id = nc.id AND a.deleted_at IS NULL) AS article_count
+            FROM news_categories nc
+            ORDER BY nc.name ASC
+            "#
+            .to_string(),
         ))
         .await?;
     let mut items = Vec::with_capacity(rows.len());
@@ -163,9 +199,146 @@ pub async fn list_categories(db: &DatabaseConnection) -> AppResult<Vec<NewsCateg
             name: row.try_get("", "name")?,
             slug: row.try_get("", "slug")?,
             description: row.try_get("", "description")?,
+            article_count: row.try_get("", "article_count")?,
         });
     }
     Ok(items)
+}
+
+pub async fn create_category(
+    db: &DatabaseConnection,
+    user: &AuthUser,
+    req: UpsertCategoryRequest,
+) -> AppResult<NewsCategoryDto> {
+    require_any_role(user, &["super_admin", "admin", "content_editor"])?;
+    req.validate()
+        .map_err(|e| AppError::Validation(format!("Data kategori tidak valid: {e}")))?;
+
+    let name = req.name.trim().to_string();
+    let slug = req
+        .slug
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .map(slugify)
+        .unwrap_or_else(|| slugify(&name));
+    if slug.is_empty() {
+        return Err(AppError::Validation("Slug kategori tidak valid".to_string()));
+    }
+
+    let dup = db
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT id FROM news_categories WHERE slug = $1",
+            [slug.clone().into()],
+        ))
+        .await?;
+    if dup.is_some() {
+        return Err(AppError::Conflict("Slug kategori berita sudah digunakan".to_string()));
+    }
+
+    let id = Uuid::now_v7();
+    let description = req.description.unwrap_or_default().trim().to_string();
+    db.execute_raw(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "INSERT INTO news_categories (id, name, slug, description) VALUES ($1, $2, $3, $4)",
+        [
+            id.into(),
+            name.clone().into(),
+            slug.clone().into(),
+            description.clone().into(),
+        ],
+    ))
+    .await?;
+
+    Ok(NewsCategoryDto {
+        id,
+        name,
+        slug,
+        description,
+        article_count: 0,
+    })
+}
+
+pub async fn update_category(
+    db: &DatabaseConnection,
+    user: &AuthUser,
+    category_id: Uuid,
+    req: UpsertCategoryRequest,
+) -> AppResult<NewsCategoryDto> {
+    require_any_role(user, &["super_admin", "admin", "content_editor"])?;
+    req.validate()
+        .map_err(|e| AppError::Validation(format!("Data kategori tidak valid: {e}")))?;
+
+    let name = req.name.trim().to_string();
+    let slug = req
+        .slug
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .map(slugify)
+        .unwrap_or_else(|| slugify(&name));
+    if slug.is_empty() {
+        return Err(AppError::Validation("Slug kategori tidak valid".to_string()));
+    }
+
+    let dup = db
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT id FROM news_categories WHERE slug = $1 AND id <> $2",
+            [slug.clone().into(), category_id.into()],
+        ))
+        .await?;
+    if dup.is_some() {
+        return Err(AppError::Conflict("Slug kategori sudah digunakan kategori lain".to_string()));
+    }
+
+    let description = req.description.unwrap_or_default().trim().to_string();
+    let updated = db
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            r#"
+            UPDATE news_categories
+            SET name = $2, slug = $3, description = $4
+            WHERE id = $1
+            RETURNING id, name, slug, description,
+                (SELECT COUNT(*)::bigint FROM articles a
+                 WHERE a.category_id = news_categories.id AND a.deleted_at IS NULL) AS article_count
+            "#,
+            [
+                category_id.into(),
+                name.into(),
+                slug.into(),
+                description.into(),
+            ],
+        ))
+        .await?
+        .ok_or_else(|| AppError::NotFound("Kategori berita tidak ditemukan".to_string()))?;
+
+    Ok(NewsCategoryDto {
+        id: updated.try_get("", "id")?,
+        name: updated.try_get("", "name")?,
+        slug: updated.try_get("", "slug")?,
+        description: updated.try_get("", "description")?,
+        article_count: updated.try_get("", "article_count")?,
+    })
+}
+
+pub async fn delete_category(
+    db: &DatabaseConnection,
+    user: &AuthUser,
+    category_id: Uuid,
+) -> AppResult<()> {
+    require_any_role(user, &["super_admin", "admin", "content_editor"])?;
+    let res = db
+        .execute_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "DELETE FROM news_categories WHERE id = $1",
+            [category_id.into()],
+        ))
+        .await?;
+    if res.rows_affected() == 0 {
+        return Err(AppError::NotFound("Kategori berita tidak ditemukan".to_string()));
+    }
+    Ok(())
 }
 
 pub async fn list_articles(
@@ -256,7 +429,7 @@ pub async fn list_articles(
     let data_sql = format!(
         r#"
         SELECT
-            a.id, a.title, a.slug, a.excerpt, a.thumbnail_url, a.video_embed_url,
+            a.id, a.title, a.slug, a.excerpt, a.category_id, a.thumbnail_url, a.video_embed_url,
             a.status, a.views_count, a.published_at, a.created_at,
             nc.name AS category_name, nc.slug AS category_slug,
             u.full_name AS author_name,
@@ -298,6 +471,7 @@ pub async fn list_articles(
             title: row.try_get("", "title")?,
             slug: row.try_get("", "slug")?,
             excerpt: row.try_get("", "excerpt")?,
+            category_id: row.try_get("", "category_id")?,
             category_name: row.try_get("", "category_name")?,
             category_slug: row.try_get("", "category_slug")?,
             author_name: row.try_get("", "author_name")?,
@@ -730,4 +904,261 @@ pub async fn create_event(
         registration_url: req.registration_url,
         status: "published".to_string(),
     })
+}
+
+pub async fn update_article(
+    db: &DatabaseConnection,
+    user: &AuthUser,
+    article_id: Uuid,
+    req: UpsertArticleRequest,
+) -> AppResult<ArticleDetailDto> {
+    require_any_role(user, &["super_admin", "admin", "content_editor"])?;
+    req.validate()
+        .map_err(|e| AppError::Validation(format!("Data artikel tidak valid: {e}")))?;
+
+    let existing = db
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT id, slug, status, published_at FROM articles WHERE id = $1 AND deleted_at IS NULL",
+            [article_id.into()],
+        ))
+        .await?
+        .ok_or_else(|| AppError::NotFound("Artikel berita tidak ditemukan".to_string()))?;
+
+    let current_slug: String = existing.try_get("", "slug")?;
+    let current_status: String = existing.try_get("", "status")?;
+    let status = req.status.unwrap_or(current_status);
+    if !["draft", "review", "scheduled", "published"].contains(&status.as_str()) {
+        return Err(AppError::Validation("Status artikel tidak valid".to_string()));
+    }
+
+    let next_slug = match req.slug.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => {
+            let s = slugify(raw);
+            if s.is_empty() {
+                current_slug.clone()
+            } else {
+                s
+            }
+        }
+        None => current_slug.clone(),
+    };
+
+    if next_slug != current_slug {
+        let dup = db
+            .query_one_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT id FROM articles WHERE slug = $1 AND id <> $2",
+                [next_slug.clone().into(), article_id.into()],
+            ))
+            .await?;
+        if dup.is_some() {
+            return Err(AppError::Conflict(
+                "Slug artikel sudah dipakai oleh artikel lain".to_string(),
+            ));
+        }
+    }
+
+    let excerpt = req
+        .excerpt
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| req.content.chars().take(180).collect::<String>());
+
+    db.execute_raw(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        r#"
+        UPDATE articles
+        SET category_id = $2,
+            title = $3,
+            slug = $4,
+            excerpt = $5,
+            content = $6,
+            thumbnail_url = $7,
+            video_embed_url = $8,
+            status = $9,
+            published_at = CASE
+                WHEN $9 = 'published' AND published_at IS NULL THEN NOW()
+                ELSE published_at
+            END,
+            updated_at = NOW()
+        WHERE id = $1 AND deleted_at IS NULL
+        "#,
+        [
+            article_id.into(),
+            req.category_id.into(),
+            req.title.trim().into(),
+            next_slug.clone().into(),
+            excerpt.into(),
+            req.content.into(),
+            req.thumbnail_url.into(),
+            req.video_embed_url.into(),
+            status.into(),
+        ],
+    ))
+    .await?;
+
+    if let Some(tags) = req.tags {
+        db.execute_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "DELETE FROM article_tags WHERE article_id = $1",
+            [article_id.into()],
+        ))
+        .await?;
+
+        for raw_tag in tags {
+            let tag_name = raw_tag.trim();
+            if tag_name.is_empty() {
+                continue;
+            }
+            let tag_slug = slugify(tag_name);
+            let tid = Uuid::now_v7();
+            db.execute_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "INSERT INTO tags (id, name, slug) VALUES ($1, $2, $3) ON CONFLICT (slug) DO NOTHING",
+                [tid.into(), tag_name.into(), tag_slug.clone().into()],
+            ))
+            .await?;
+            db.execute_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "INSERT INTO article_tags (article_id, tag_id) SELECT $1, id FROM tags WHERE slug = $2 ON CONFLICT DO NOTHING",
+                [article_id.into(), tag_slug.into()],
+            ))
+            .await?;
+        }
+    }
+
+    get_article_by_slug(db, Some(user), &next_slug).await
+}
+
+pub async fn delete_article(
+    db: &DatabaseConnection,
+    user: &AuthUser,
+    article_id: Uuid,
+) -> AppResult<()> {
+    require_any_role(user, &["super_admin", "admin", "content_editor"])?;
+    let res = db
+        .execute_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "UPDATE articles SET deleted_at = NOW(), updated_at = NOW() WHERE id = $1 AND deleted_at IS NULL",
+            [article_id.into()],
+        ))
+        .await?;
+    if res.rows_affected() == 0 {
+        return Err(AppError::NotFound("Artikel berita tidak ditemukan".to_string()));
+    }
+    Ok(())
+}
+
+pub async fn list_comments_cms(
+    db: &DatabaseConnection,
+    user: &AuthUser,
+    status_filter: Option<&str>,
+) -> AppResult<Vec<CmsCommentDto>> {
+    require_any_role(user, &["super_admin", "admin", "content_editor"])?;
+    let mut where_sql = "a.deleted_at IS NULL".to_string();
+    let mut params: Vec<Value> = Vec::new();
+    if let Some(st) = status_filter.map(str::trim).filter(|s| !s.is_empty() && *s != "all") {
+        params.push(st.to_string().into());
+        where_sql.push_str(&format!(" AND ac.status = ${}", params.len()));
+    }
+    let sql = format!(
+        r#"
+        SELECT
+            ac.id, ac.article_id, a.title AS article_title, a.slug AS article_slug,
+            ac.user_id, u.full_name AS user_name, ac.body, ac.status, ac.created_at
+        FROM article_comments ac
+        INNER JOIN articles a ON a.id = ac.article_id
+        INNER JOIN users u ON u.id = ac.user_id
+        WHERE {where_sql}
+        ORDER BY ac.created_at DESC
+        LIMIT 100
+        "#
+    );
+    let rows = db
+        .query_all_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            sql,
+            params,
+        ))
+        .await?;
+    let mut items = Vec::with_capacity(rows.len());
+    for row in rows {
+        items.push(CmsCommentDto {
+            id: row.try_get("", "id")?,
+            article_id: row.try_get("", "article_id")?,
+            article_title: row.try_get("", "article_title")?,
+            article_slug: row.try_get("", "article_slug")?,
+            user_id: row.try_get("", "user_id")?,
+            user_name: row.try_get("", "user_name")?,
+            body: row.try_get("", "body")?,
+            status: row.try_get("", "status")?,
+            created_at: row.try_get("", "created_at")?,
+        });
+    }
+    Ok(items)
+}
+
+pub async fn moderate_comment(
+    db: &DatabaseConnection,
+    user: &AuthUser,
+    comment_id: Uuid,
+    req: ModerateCommentRequest,
+) -> AppResult<CmsCommentDto> {
+    require_any_role(user, &["super_admin", "admin", "content_editor"])?;
+    if !["visible", "hidden", "flagged"].contains(&req.status.as_str()) {
+        return Err(AppError::Validation("Status komentar tidak valid".to_string()));
+    }
+    let res = db
+        .execute_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "UPDATE article_comments SET status = $2 WHERE id = $1",
+            [comment_id.into(), req.status.into()],
+        ))
+        .await?;
+    if res.rows_affected() == 0 {
+        return Err(AppError::NotFound("Komentar tidak ditemukan".to_string()));
+    }
+    let items = list_comments_cms(db, user, None).await?;
+    items
+        .into_iter()
+        .find(|c| c.id == comment_id)
+        .ok_or_else(|| AppError::NotFound("Komentar tidak ditemukan".to_string()))
+}
+
+pub async fn delete_comment(
+    db: &DatabaseConnection,
+    user: &AuthUser,
+    comment_id: Uuid,
+) -> AppResult<()> {
+    require_any_role(user, &["super_admin", "admin", "content_editor"])?;
+    let res = db
+        .execute_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "DELETE FROM article_comments WHERE id = $1",
+            [comment_id.into()],
+        ))
+        .await?;
+    if res.rows_affected() == 0 {
+        return Err(AppError::NotFound("Komentar tidak ditemukan".to_string()));
+    }
+    Ok(())
+}
+
+pub async fn delete_event(
+    db: &DatabaseConnection,
+    user: &AuthUser,
+    event_id: Uuid,
+) -> AppResult<()> {
+    require_any_role(user, &["super_admin", "admin", "content_editor"])?;
+    let res = db
+        .execute_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "DELETE FROM events WHERE id = $1",
+            [event_id.into()],
+        ))
+        .await?;
+    if res.rows_affected() == 0 {
+        return Err(AppError::NotFound("Agenda kegiatan tidak ditemukan".to_string()));
+    }
+    Ok(())
 }

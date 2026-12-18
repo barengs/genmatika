@@ -1,10 +1,11 @@
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     routing::{get, put},
 };
 use loco_rs::{app::AppContext, controller::Routes};
+use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::{
@@ -17,18 +18,25 @@ use crate::{
     },
 };
 
+#[derive(Debug, Deserialize)]
+pub struct MyMenusQuery {
+    #[serde(default)]
+    pub workspace: Option<String>,
+}
+
 #[utoipa::path(
     get,
     path = "/api/v1/rbac/my-menus",
     tag = "RBAC",
     security(("bearer_auth" = [])),
-    responses((status = 200, description = "Daftar menu aktif & izin CRUD pengguna", body = ApiResponse<Vec<MyMenuItemDto>>))
+    responses((status = 200, description = "Daftar menu aktif & izin CRUD pengguna (opsional filter workspace)", body = ApiResponse<Vec<MyMenuItemDto>>))
 )]
 pub async fn my_menus(
     State(ctx): State<AppContext>,
     auth: AuthUser,
+    Query(query): Query<MyMenusQuery>,
 ) -> AppResult<Json<ApiResponse<Vec<MyMenuItemDto>>>> {
-    let items = rbac_service::get_my_menus(&ctx.db, &auth).await?;
+    let items = rbac_service::get_my_menus(&ctx.db, &auth, query.workspace.as_deref()).await?;
     Ok(Json(ApiResponse::ok("Menu pengguna berhasil dimuat", items)))
 }
 
