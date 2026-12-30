@@ -5,6 +5,7 @@ node_modules/
 
 # Next.js
 genmatika-frontend/.next/
+genmatika-frontend/.next-dev/
 genmatika-frontend/out/
 genmatika-frontend/build/
 genmatika-frontend/.env*.local
@@ -23,3 +24,6 @@ genmatika-backend/target/
 *.log
 .idea/
 .vscode/
+
+# Uploaded media files
+genmatika-backend/uploads/

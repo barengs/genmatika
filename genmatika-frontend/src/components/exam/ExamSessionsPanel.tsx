@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowRight,
@@ -33,6 +34,8 @@ import {
 } from "@/store/api/baseApi";
 import type { ExamResult, ExamSessionListItem } from "@/lib/types";
 import { getApiErrorMessage } from "@/lib/api-error";
+import { requestDocumentFullscreen } from "@/lib/fullscreen";
+import { sanitizeArticleHtml } from "@/lib/html-content";
 import { notify } from "@/lib/notify";
 import {
   EXAM_TYPE_LABELS,
@@ -47,9 +50,26 @@ interface ExamSessionsPanelProps {
   mode: "manage" | "own";
   canGrade?: boolean;
   title?: string;
+  onOpenCatalog?: () => void;
 }
 
-export function ExamSessionsPanel({ mode, canGrade = false, title }: ExamSessionsPanelProps) {
+export function ExamSessionsPanel({
+  mode,
+  canGrade = false,
+  title,
+  onOpenCatalog,
+}: ExamSessionsPanelProps) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const wsPrefix = pathname.startsWith("/admin")
+    ? "/admin"
+    : pathname.startsWith("/school")
+      ? "/school"
+      : pathname.startsWith("/portal")
+        ? "/portal"
+        : "";
+  const examHomeHref = `${wsPrefix}/exam`;
+
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -158,13 +178,18 @@ export function ExamSessionsPanel({ mode, canGrade = false, title }: ExamSession
               ? "Sesi peserta akan tampil di sini setelah mereka memulai CBT."
               : "Mulai paket CBT dari katalog untuk melihat riwayat dan hasil pengerjaan Anda."}
           </p>
-          {mode === "own" && (
-            <Button variant="cta" size="sm" className="mt-4" asChild>
-              <Link href="/exam">
+          {mode === "own" &&
+            (onOpenCatalog ? (
+              <Button variant="cta" size="sm" className="mt-4" onClick={onOpenCatalog}>
                 <ArrowRight className="h-4 w-4" /> Buka Katalog CBT
-              </Link>
-            </Button>
-          )}
+              </Button>
+            ) : (
+              <Button variant="cta" size="sm" className="mt-4" asChild>
+                <Link href={examHomeHref}>
+                  <ArrowRight className="h-4 w-4" /> Buka Katalog CBT
+                </Link>
+              </Button>
+            ))}
         </Card>
       ) : (
         <Card className="overflow-hidden">
@@ -268,10 +293,17 @@ export function ExamSessionsPanel({ mode, canGrade = false, title }: ExamSession
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-end gap-2">
                           {isActive && mode === "own" && (
-                            <Button variant="cta" size="sm" asChild>
-                              <Link href={`/exam/${session.id}`}>
-                                <Timer className="h-3.5 w-3.5" /> Lanjutkan
-                              </Link>
+                            <Button
+                              variant="cta"
+                              size="sm"
+                              onClick={() => {
+                                void requestDocumentFullscreen();
+                                router.push(
+                                  `/exam/${session.id}?from=${encodeURIComponent(examHomeHref)}`,
+                                );
+                              }}
+                            >
+                              <Timer className="h-3.5 w-3.5" /> Lanjutkan
                             </Button>
                           )}
                           {isActive && mode === "manage" && (
@@ -345,6 +377,7 @@ export function ExamSessionsPanel({ mode, canGrade = false, title }: ExamSession
               sessionId={resultDialog.sessionId}
               initialMode={resultDialog.mode}
               canGrade={canGrade}
+              workspacePrefix={wsPrefix}
               onClose={() => setResultDialog(null)}
             />
           )}
@@ -358,6 +391,7 @@ interface SessionResultDialogProps {
   sessionId: string;
   initialMode: "view" | "grade";
   canGrade: boolean;
+  workspacePrefix: string;
   onClose: () => void;
 }
 
@@ -365,6 +399,7 @@ function SessionResultDialog({
   sessionId,
   initialMode,
   canGrade,
+  workspacePrefix,
   onClose,
 }: SessionResultDialogProps) {
   const { data, isLoading, isError, error: resultError, refetch } = useGetExamResultQuery(sessionId);
@@ -530,9 +565,10 @@ function SessionResultDialog({
                           : `Sudah dinilai: ${formatScore(q.awarded_score)}/${formatScore(q.points)}`}
                       </Badge>
                     </div>
-                    <p className="text-sm leading-relaxed font-medium text-[var(--text-primary)]">
-                      {q.question_text}
-                    </p>
+                    <div
+                      className="genmatika-prose text-sm"
+                      dangerouslySetInnerHTML={{ __html: sanitizeArticleHtml(q.question_text) }}
+                    />
                     <div className="mt-3 rounded border border-[var(--border-subtle)] bg-[var(--bg-page)] p-3">
                       <div className="mb-1 text-[10px] font-bold tracking-wider text-[var(--text-muted)] uppercase">
                         Jawaban Peserta
@@ -627,7 +663,7 @@ function SessionResultDialog({
               </Button>
             </div>
           )}
-          <ExamResultView result={result} variant="modal" />
+          <ExamResultView result={result} variant="modal" workspacePrefix={workspacePrefix} />
           <div className="flex justify-end border-t border-[var(--border-subtle)] pt-3">
             <Button variant="outline" size="sm" onClick={onClose}>
               Tutup

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -13,9 +13,12 @@ import {
   HelpCircle,
   Loader2,
   MessageSquare,
+  Pencil,
   PlayCircle,
   Plus,
   Send,
+  ShieldCheck,
+  Trash2,
   Video,
 } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -30,13 +33,20 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog";
 import { YouTubeEmbedPlayer } from "@/components/video/YouTubeEmbedPlayer";
+import { CourseFormModal } from "@/components/learning/CourseFormModal";
+import { ModuleFormModal } from "@/components/learning/ModuleFormModal";
+import { LessonFormModal } from "@/components/learning/LessonFormModal";
+import { AssignmentFormModal } from "@/components/learning/AssignmentFormModal";
+import { QuizFormModal } from "@/components/learning/QuizFormModal";
 import {
   useCreateDiscussionMutation,
-  useCreateLessonMutation,
-  useCreateModuleMutation,
+  useDeleteAssignmentMutation,
+  useDeleteCourseMutation,
+  useDeleteLessonMutation,
+  useDeleteModuleMutation,
+  useDeleteQuizMutation,
   useEnrollCourseMutation,
   useGetAssignmentSubmissionsQuery,
   useGetCourseDetailQuery,
@@ -47,10 +57,31 @@ import {
   useUpdateLessonProgressMutation,
 } from "@/store/api/baseApi";
 import { useAppSelector } from "@/store";
-import type { AssignmentItem, LessonItem, QuizAttemptResult } from "@/lib/types";
+import type {
+  AssignmentItem,
+  CourseModuleItem,
+  CourseQuizItem,
+  LessonItem,
+  QuizAttemptResult,
+} from "@/lib/types";
+import { sanitizeArticleHtml } from "@/lib/html-content";
 import { formatShortDate } from "@/lib/utils";
 import { notify } from "@/lib/notify";
 import { getApiErrorMessage } from "@/lib/api-error";
+
+type DeleteTarget =
+  | { kind: "course"; id: string; label: string }
+  | { kind: "module"; id: string; label: string }
+  | { kind: "lesson"; id: string; label: string }
+  | { kind: "assignment"; id: string; label: string }
+  | { kind: "quiz"; id: string; label: string };
+
+function LessonTypeIcon({ type, className }: { type: LessonItem["lesson_type"]; className?: string }) {
+  if (type === "pdf") return <FileText className={className} />;
+  if (type === "live_link") return <Video className={className} />;
+  if (type === "article") return <BookOpen className={className} />;
+  return <PlayCircle className={className} />;
+}
 
 function MentorGradingSection({ assignment }: { assignment: AssignmentItem }) {
   const {
@@ -145,9 +176,11 @@ function MentorGradingSection({ assignment }: { assignment: AssignmentItem }) {
                   <Badge variant={sub.status === "graded" ? "success" : "warning"}>
                     {sub.status}
                   </Badge>
-                  <Button size="sm" variant="electric" onClick={() => openGrader(sub.id)}>
-                    Nilai Rubrik
-                  </Button>
+                  {assignment.rubric_criteria.length > 0 && (
+                    <Button size="sm" variant="electric" onClick={() => openGrader(sub.id)}>
+                      Nilai Rubrik
+                    </Button>
+                  )}
                 </div>
               </div>
               <p className="mt-2 text-xs text-[var(--text-secondary)]">{sub.submission_text}</p>
@@ -216,13 +249,41 @@ function MentorGradingSection({ assignment }: { assignment: AssignmentItem }) {
 
 export default function CoursePlayerPage() {
   const params = useParams<{ slug: string }>();
+  const pathname = usePathname();
+  const router = useRouter();
   const slug = params.slug;
+
+  const wsPrefix = pathname.startsWith("/admin")
+    ? "/admin"
+    : pathname.startsWith("/school")
+      ? "/school"
+      : pathname.startsWith("/portal")
+        ? "/portal"
+        : "";
+  const learningHomeHref = `${wsPrefix}/learning`;
+  const workspaceHome =
+    wsPrefix === "/admin"
+      ? { label: "Backoffice", href: "/admin", sectionLabel: "Studio Kurikulum" }
+      : wsPrefix === "/school"
+        ? { label: "Workspace Sekolah", href: "/school", sectionLabel: "Kurikulum & LMS" }
+        : wsPrefix === "/portal"
+          ? { label: "Portal Peserta", href: "/portal", sectionLabel: "Kursus & Materi" }
+          : { label: "GENMATIKA", href: "/dashboard", sectionLabel: "GM-LEARN" };
+
   const user = useAppSelector((s) => s.auth.user);
-  const canManage =
-    user?.roles.some((r) => ["super_admin", "admin", "course_manager"].includes(r)) ?? false;
-  const canGrade =
-    user?.roles.some((r) => ["super_admin", "admin", "course_manager", "mentor"].includes(r)) ??
-    false;
+  const roles = user?.roles ?? [];
+  const hasManageRole = roles.some((r) => ["super_admin", "admin", "course_manager"].includes(r));
+  const hasGradeRole = roles.some((r) =>
+    ["super_admin", "admin", "course_manager", "mentor"].includes(r),
+  );
+  const hasStaffRole = roles.some((r) =>
+    ["super_admin", "admin", "course_manager", "school_admin", "mentor"].includes(r),
+  );
+  const hasLearnerRole = roles.some((r) => ["student", "alumni"].includes(r));
+  const canManage = hasManageRole && wsPrefix !== "/portal";
+  const canGrade = hasGradeRole && wsPrefix !== "/portal";
+  const showLearnerControls =
+    wsPrefix !== "/admin" && wsPrefix !== "/school" && (hasLearnerRole || !hasStaffRole);
 
   const {
     data: courseRes,
@@ -257,17 +318,20 @@ export default function CoursePlayerPage() {
 
   // Quiz state
   const [quizAnswers, setQuizAnswers] = useState<Record<string, number>>({});
-  const [quizResult, setQuizResult] = useState<QuizAttemptResult | null>(null);
+  const [quizResults, setQuizResults] = useState<Record<string, QuizAttemptResult>>({});
 
-  // Curriculum builder modals
+  // Management modals state
+  const [courseModalOpen, setCourseModalOpen] = useState(false);
   const [modModalOpen, setModModalOpen] = useState(false);
-  const [modTitle, setModTitle] = useState("");
+  const [editingModule, setEditingModule] = useState<CourseModuleItem | null>(null);
   const [lessonModalOpen, setLessonModalOpen] = useState(false);
-  const [lessonModuleId, setLessonModuleId] = useState("");
-  const [lessonTitle, setLessonTitle] = useState("");
-  const [lessonType, setLessonType] = useState("youtube_video");
-  const [lessonVideoUrl, setLessonVideoUrl] = useState("");
-  const [lessonMarkdown, setLessonMarkdown] = useState("");
+  const [defaultLessonModuleId, setDefaultLessonModuleId] = useState<string | undefined>(undefined);
+  const [editingLesson, setEditingLesson] = useState<LessonItem | null>(null);
+  const [assignmentModalOpen, setAssignmentModalOpen] = useState(false);
+  const [editingAssignment, setEditingAssignment] = useState<AssignmentItem | null>(null);
+  const [quizModalOpen, setQuizModalOpen] = useState(false);
+  const [editingQuizId, setEditingQuizId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
 
   const { data: discussionsRes } = useGetDiscussionsQuery(course?.id ?? "", {
     skip: !course?.id,
@@ -278,8 +342,18 @@ export default function CoursePlayerPage() {
   const [createDiscussion, { isLoading: isPostingDisc }] = useCreateDiscussionMutation();
   const [submitAssignment, { isLoading: isSubmittingAssign }] = useSubmitAssignmentMutation();
   const [submitQuiz, { isLoading: isSubmittingQuiz }] = useSubmitQuizMutation();
-  const [createModule, { isLoading: isCreatingMod }] = useCreateModuleMutation();
-  const [createLesson, { isLoading: isCreatingLesson }] = useCreateLessonMutation();
+  const [deleteCourse, { isLoading: isDeletingCourse }] = useDeleteCourseMutation();
+  const [deleteModule, { isLoading: isDeletingModule }] = useDeleteModuleMutation();
+  const [deleteLesson, { isLoading: isDeletingLesson }] = useDeleteLessonMutation();
+  const [deleteAssignment, { isLoading: isDeletingAssignment }] = useDeleteAssignmentMutation();
+  const [deleteQuiz, { isLoading: isDeletingQuiz }] = useDeleteQuizMutation();
+
+  const isDeletingAny =
+    isDeletingCourse ||
+    isDeletingModule ||
+    isDeletingLesson ||
+    isDeletingAssignment ||
+    isDeletingQuiz;
 
   const allLessons = useMemo(
     () => (course?.modules ?? []).flatMap((m) => m.lessons),
@@ -287,7 +361,11 @@ export default function CoursePlayerPage() {
   );
 
   useEffect(() => {
-    if (!selectedLessonId && allLessons.length > 0) {
+    if (allLessons.length === 0) {
+      setSelectedLessonId(null);
+      return;
+    }
+    if (!selectedLessonId || !allLessons.some((l) => l.id === selectedLessonId)) {
       setSelectedLessonId(allLessons[0].id);
     }
   }, [allLessons, selectedLessonId]);
@@ -372,7 +450,7 @@ export default function CoursePlayerPage() {
     }));
     try {
       const res = await submitQuiz({ quizId, answers }).unwrap();
-      setQuizResult(res.data);
+      setQuizResults((prev) => ({ ...prev, [quizId]: res.data }));
       if (res.data.passed) {
         notify.success(`Selamat! Anda lulus kuis dengan skor ${res.data.score}.`);
       } else {
@@ -383,57 +461,32 @@ export default function CoursePlayerPage() {
     }
   };
 
-  const handleCreateModule = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!course) return;
-    if (!modTitle.trim()) {
-      notify.warning("Judul modul wajib diisi.");
-      return;
-    }
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
     try {
-      await createModule({
-        courseId: course.id,
-        title: modTitle.trim(),
-        order_index: course.modules.length + 1,
-      }).unwrap();
-      notify.success("Modul baru berhasil ditambahkan!");
-      setModTitle("");
-      setModModalOpen(false);
+      if (deleteTarget.kind === "course") {
+        await deleteCourse(deleteTarget.id).unwrap();
+        notify.success("Course berhasil diarsipkan.");
+        setDeleteTarget(null);
+        router.replace(learningHomeHref);
+        return;
+      }
+      if (deleteTarget.kind === "module") {
+        await deleteModule(deleteTarget.id).unwrap();
+        notify.success("Modul beserta seluruh materinya berhasil dihapus.");
+      } else if (deleteTarget.kind === "lesson") {
+        await deleteLesson(deleteTarget.id).unwrap();
+        notify.success("Materi berhasil dihapus.");
+      } else if (deleteTarget.kind === "assignment") {
+        await deleteAssignment(deleteTarget.id).unwrap();
+        notify.success("Tugas proyek berhasil dihapus.");
+      } else if (deleteTarget.kind === "quiz") {
+        await deleteQuiz(deleteTarget.id).unwrap();
+        notify.success("Kuis dasar berhasil dihapus.");
+      }
+      setDeleteTarget(null);
     } catch (err: unknown) {
-      notify.error(getApiErrorMessage(err, "Gagal menambahkan modul baru. Silakan coba lagi."));
-    }
-  };
-
-  const handleCreateLesson = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!lessonModuleId) {
-      notify.warning("Silakan pilih modul terlebih dahulu.");
-      return;
-    }
-    if (!lessonTitle.trim()) {
-      notify.warning("Judul materi wajib diisi.");
-      return;
-    }
-    if (lessonType === "youtube_video" && !lessonVideoUrl.trim()) {
-      notify.warning("Tautan video YouTube wajib diisi.");
-      return;
-    }
-    try {
-      await createLesson({
-        moduleId: lessonModuleId,
-        title: lessonTitle.trim(),
-        lesson_type: lessonType,
-        video_url: lessonType === "youtube_video" ? lessonVideoUrl.trim() : undefined,
-        content_markdown: lessonMarkdown || undefined,
-        duration_minutes: 12,
-      }).unwrap();
-      notify.success("Materi baru berhasil ditambahkan!");
-      setLessonTitle("");
-      setLessonVideoUrl("");
-      setLessonMarkdown("");
-      setLessonModalOpen(false);
-    } catch (err: unknown) {
-      notify.error(getApiErrorMessage(err, "Gagal menambahkan materi baru. Silakan coba lagi."));
+      notify.error(getApiErrorMessage(err, "Gagal menghapus data. Silakan coba lagi."));
     }
   };
 
@@ -457,7 +510,7 @@ export default function CoursePlayerPage() {
             Muat Ulang
           </Button>
           <Button asChild>
-            <Link href="/learning">Kembali ke Katalog</Link>
+            <Link href={learningHomeHref}>Kembali ke {workspaceHome.sectionLabel}</Link>
           </Button>
         </div>
       </Card>
@@ -469,7 +522,7 @@ export default function CoursePlayerPage() {
       <Card className="p-8 text-center">
         <p className="text-sm text-[var(--text-muted)]">Course tidak ditemukan.</p>
         <Button className="mt-4" asChild>
-          <Link href="/learning">Kembali ke Katalog</Link>
+          <Link href={learningHomeHref}>Kembali ke {workspaceHome.sectionLabel}</Link>
         </Button>
       </Card>
     );
@@ -480,33 +533,42 @@ export default function CoursePlayerPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <Button variant="ghost" size="sm" asChild>
-          <Link href="/learning">
-            <ArrowLeft className="h-4 w-4" /> Katalog Course
+          <Link href={learningHomeHref}>
+            <ArrowLeft className="h-4 w-4" /> {workspaceHome.sectionLabel}
           </Link>
         </Button>
 
-        {!course.is_enrolled ? (
-          <Button
-            variant="cta"
-            size="sm"
-            disabled={isEnrolling}
-            onClick={handleEnroll}
-          >
-            {isEnrolling && <Loader2 className="h-4 w-4 animate-spin" />}
-            Daftar ke Course Ini
-          </Button>
-        ) : (
-          <div className="flex items-center gap-3 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3.5 py-2 text-xs">
-            <span className="text-[var(--text-muted)]">Progres Anda:</span>
-            <div className="h-2 w-28 overflow-hidden rounded-sm bg-slate-100 dark:bg-slate-800">
-              <div
-                className="h-full rounded-sm bg-[#159B79]"
-                style={{ width: `${Math.min(100, course.progress_percentage)}%` }}
-              />
+        {showLearnerControls ? (
+          !course.is_enrolled ? (
+            <Button variant="cta" size="sm" disabled={isEnrolling} onClick={handleEnroll}>
+              {isEnrolling && <Loader2 className="h-4 w-4 animate-spin" />}
+              Daftar ke Course Ini
+            </Button>
+          ) : (
+            <div className="flex items-center gap-3 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3.5 py-2 text-xs">
+              <span className="text-[var(--text-muted)]">Progres Anda:</span>
+              <div className="h-2 w-28 overflow-hidden rounded-sm bg-slate-100 dark:bg-slate-800">
+                <div
+                  className="h-full rounded-sm bg-[#159B79]"
+                  style={{ width: `${Math.min(100, course.progress_percentage)}%` }}
+                />
+              </div>
+              <span className="font-bold text-[#159B79]">
+                {Math.round(course.progress_percentage)}%
+              </span>
             </div>
-            <span className="font-bold text-[#159B79]">{Math.round(course.progress_percentage)}%</span>
+          )
+        ) : (
+          <div className="flex items-center gap-2">
+            <Badge variant={canManage ? "info" : "outline"} className="gap-1.5">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              {canManage ? "Mode Studio Kurikulum" : "Pratinjau Pengelola / Mentor"}
+            </Badge>
+            <Badge variant={course.status === "published" ? "success" : "warning"}>
+              {course.status === "published" ? "Terbit" : course.status === "draft" ? "Draf" : course.status}
+            </Badge>
           </div>
         )}
       </div>
@@ -515,10 +577,29 @@ export default function CoursePlayerPage() {
         title={course.title}
         subtitle={`${course.category_name || "GENMATIKA LMS"} • Level ${course.level} • ${course.duration_hours} Jam • Passing Score ${course.passing_score}`}
         breadcrumbs={[
-          { label: "GENMATIKA", href: "/dashboard" },
-          { label: "GM-LEARN", href: "/learning" },
+          { label: workspaceHome.label, href: workspaceHome.href },
+          { label: workspaceHome.sectionLabel, href: learningHomeHref },
           { label: course.title },
         ]}
+        actions={
+          canManage && (
+            <div className="flex items-center gap-2">
+              <Button variant="outline" size="sm" onClick={() => setCourseModalOpen(true)}>
+                <Pencil className="h-3.5 w-3.5" /> Edit Course
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="border-red-200 text-[#DC2626] hover:bg-red-50 hover:text-[#DC2626] dark:border-red-900/60 dark:hover:bg-red-950/30"
+                onClick={() =>
+                  setDeleteTarget({ kind: "course", id: course.id, label: course.title })
+                }
+              >
+                <Trash2 className="h-3.5 w-3.5" /> Hapus Course
+              </Button>
+            </div>
+          )
+        }
       />
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
@@ -528,29 +609,68 @@ export default function CoursePlayerPage() {
             <CardContent className="p-5">
               {currentLesson ? (
                 <div className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <Badge variant="info" className="mb-1.5 uppercase">
-                        {currentLesson.lesson_type.replace("_", " ")}
-                      </Badge>
+                      <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                        <Badge variant="info" className="uppercase">
+                          {currentLesson.lesson_type.replace("_", " ")}
+                        </Badge>
+                        {currentLesson.is_preview && <Badge variant="outline">Pratinjau</Badge>}
+                        <span className="text-xs text-[var(--text-muted)]">
+                          {currentLesson.duration_minutes} menit
+                        </span>
+                      </div>
                       <h2 className="text-lg font-bold text-[var(--text-primary)]">
                         {currentLesson.title}
                       </h2>
                     </div>
-                    {currentLesson.lesson_type !== "youtube_video" && (
-                      <Button
-                        size="sm"
-                        variant={
-                          currentLesson.progress_status === "completed" ? "outline" : "success"
-                        }
-                        onClick={() => handleSyncProgress(currentLesson.id, 600, true)}
-                      >
-                        <CheckCircle2 className="h-4 w-4" />
-                        {currentLesson.progress_status === "completed"
-                          ? "Sudah Selesai"
-                          : "Tandai Selesai"}
-                      </Button>
-                    )}
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {canManage && (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setEditingLesson(currentLesson);
+                              setDefaultLessonModuleId(currentLesson.module_id);
+                              setLessonModalOpen(true);
+                            }}
+                          >
+                            <Pencil className="h-3.5 w-3.5" /> Edit Materi
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="text-[#DC2626] hover:bg-red-50 hover:text-[#DC2626] dark:hover:bg-red-950/30"
+                            onClick={() =>
+                              setDeleteTarget({
+                                kind: "lesson",
+                                id: currentLesson.id,
+                                label: currentLesson.title,
+                              })
+                            }
+                          >
+                            <Trash2 className="h-3.5 w-3.5" /> Hapus
+                          </Button>
+                        </>
+                      )}
+
+                      {showLearnerControls && currentLesson.lesson_type !== "youtube_video" && (
+                        <Button
+                          size="sm"
+                          variant={
+                            currentLesson.progress_status === "completed" ? "outline" : "success"
+                          }
+                          onClick={() => handleSyncProgress(currentLesson.id, 600, true)}
+                        >
+                          <CheckCircle2 className="h-4 w-4" />
+                          {currentLesson.progress_status === "completed"
+                            ? "Sudah Selesai"
+                            : "Tandai Selesai"}
+                        </Button>
+                      )}
+                    </div>
                   </div>
 
                   {currentLesson.lesson_type === "youtube_video" &&
@@ -560,51 +680,96 @@ export default function CoursePlayerPage() {
                         currentLesson.video_external_id || currentLesson.video_url || ""
                       }
                       title={currentLesson.title}
-                      initialWatchedSeconds={currentLesson.watched_seconds}
-                      isCompleted={currentLesson.progress_status === "completed"}
-                      onSyncProgress={(sec, done) =>
-                        handleSyncProgress(currentLesson.id, sec, done)
+                      initialWatchedSeconds={
+                        showLearnerControls ? currentLesson.watched_seconds : 0
+                      }
+                      isCompleted={
+                        showLearnerControls && currentLesson.progress_status === "completed"
+                      }
+                      onSyncProgress={
+                        showLearnerControls
+                          ? (sec, done) => handleSyncProgress(currentLesson.id, sec, done)
+                          : undefined
                       }
                     />
                   ) : currentLesson.lesson_type === "pdf" ? (
-                    <div className="rounded border border-[var(--border-subtle)] bg-slate-50/70 p-6 text-center dark:bg-slate-900/50">
-                      <FileText className="mx-auto h-10 w-10 text-[#1688D4]" />
-                      <h3 className="mt-2 font-semibold">Modul Dokumen PDF</h3>
-                      <p className="mt-1 text-xs text-[var(--text-muted)]">
-                        {currentLesson.content_markdown}
-                      </p>
-                      {currentLesson.pdf_url && (
-                        <Button variant="electric" size="sm" className="mt-4" asChild>
-                          <a href={currentLesson.pdf_url} target="_blank" rel="noreferrer">
-                            Buka / Unduh PDF <ExternalLink className="h-3.5 w-3.5" />
-                          </a>
-                        </Button>
+                    <div className="space-y-4">
+                      <div className="rounded border border-[var(--border-subtle)] bg-slate-50/70 p-6 text-center dark:bg-slate-900/50">
+                        <FileText className="mx-auto h-10 w-10 text-[#1688D4]" />
+                        <h3 className="mt-2 font-semibold">Modul Dokumen PDF</h3>
+                        {currentLesson.pdf_url ? (
+                          <Button variant="electric" size="sm" className="mt-4" asChild>
+                            <a href={currentLesson.pdf_url} target="_blank" rel="noreferrer">
+                              Buka / Unduh PDF <ExternalLink className="h-3.5 w-3.5" />
+                            </a>
+                          </Button>
+                        ) : (
+                          <p className="mt-1 text-xs text-[var(--text-muted)]">
+                            Tautan dokumen PDF belum ditambahkan.
+                          </p>
+                        )}
+                      </div>
+                      {currentLesson.content_markdown && (
+                        <div
+                          className="genmatika-prose rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5"
+                          dangerouslySetInnerHTML={{
+                            __html: sanitizeArticleHtml(currentLesson.content_markdown),
+                          }}
+                        />
                       )}
                     </div>
                   ) : currentLesson.lesson_type === "live_link" ? (
-                    <div className="rounded border border-[var(--border-subtle)] bg-slate-50/70 p-6 text-center dark:bg-slate-900/50">
-                      <Video className="mx-auto h-10 w-10 text-[#FF9418]" />
-                      <h3 className="mt-2 font-semibold">Sesi Live Class / Mentoring</h3>
-                      <p className="mt-1 text-xs text-[var(--text-muted)]">
-                        {currentLesson.content_markdown}
-                      </p>
-                      {currentLesson.live_meeting_url && (
-                        <Button variant="cta" size="sm" className="mt-4" asChild>
-                          <a href={currentLesson.live_meeting_url} target="_blank" rel="noreferrer">
-                            Gabung Ruang Meeting <ExternalLink className="h-3.5 w-3.5" />
-                          </a>
-                        </Button>
+                    <div className="space-y-4">
+                      <div className="rounded border border-[var(--border-subtle)] bg-slate-50/70 p-6 text-center dark:bg-slate-900/50">
+                        <Video className="mx-auto h-10 w-10 text-[#FF9418]" />
+                        <h3 className="mt-2 font-semibold">Sesi Live Class / Mentoring</h3>
+                        {currentLesson.live_meeting_url ? (
+                          <Button variant="cta" size="sm" className="mt-4" asChild>
+                            <a
+                              href={currentLesson.live_meeting_url}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              Gabung Ruang Meeting <ExternalLink className="h-3.5 w-3.5" />
+                            </a>
+                          </Button>
+                        ) : (
+                          <p className="mt-1 text-xs text-[var(--text-muted)]">
+                            Tautan ruang meeting belum ditambahkan.
+                          </p>
+                        )}
+                      </div>
+                      {currentLesson.content_markdown && (
+                        <div
+                          className="genmatika-prose rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5"
+                          dangerouslySetInnerHTML={{
+                            __html: sanitizeArticleHtml(currentLesson.content_markdown),
+                          }}
+                        />
                       )}
                     </div>
                   ) : (
-                    <div className="rounded border border-[var(--border-subtle)] bg-slate-50/70 p-6 text-sm leading-7 whitespace-pre-line text-[var(--text-secondary)] dark:bg-slate-900/40">
-                      {currentLesson.content_markdown || "Konten materi belum tersedia."}
+                    <div className="rounded border border-[var(--border-subtle)] bg-slate-50/50 p-6 dark:bg-slate-900/40">
+                      {currentLesson.content_markdown ? (
+                        <div
+                          className="genmatika-prose"
+                          dangerouslySetInnerHTML={{
+                            __html: sanitizeArticleHtml(currentLesson.content_markdown),
+                          }}
+                        />
+                      ) : (
+                        <p className="text-sm text-[var(--text-muted)]">
+                          Konten materi belum tersedia.
+                          {canManage ? ' Klik "Edit Materi" untuk mulai menulis.' : ""}
+                        </p>
+                      )}
                     </div>
                   )}
                 </div>
               ) : (
                 <div className="py-12 text-center text-sm text-[var(--text-muted)]">
-                  Course ini belum memiliki materi. Tambahkan modul & lesson di panel kanan.
+                  Course ini belum memiliki materi.
+                  {canManage ? " Tambahkan modul & lesson di panel kanan." : ""}
                 </div>
               )}
             </CardContent>
@@ -630,7 +795,7 @@ export default function CoursePlayerPage() {
                     key={t.id}
                     type="button"
                     onClick={() => setActiveTab(t.id as typeof activeTab)}
-                    className={`inline-flex items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-xs font-semibold transition-colors cursor-pointer ${
+                    className={`inline-flex cursor-pointer items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-xs font-semibold transition-colors ${
                       active
                         ? "border-[#1688D4] text-[#1688D4]"
                         : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
@@ -645,8 +810,67 @@ export default function CoursePlayerPage() {
 
             <CardContent className="p-5">
               {activeTab === "overview" && (
-                <div className="space-y-3 text-sm text-[var(--text-secondary)]">
-                  <p>{currentLesson?.content_markdown || course.description}</p>
+                <div className="space-y-5">
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <div className="rounded border border-[var(--border-subtle)] bg-slate-50/70 p-3 dark:bg-slate-900/40">
+                      <div className="text-[11px] text-[var(--text-muted)]">Total Modul</div>
+                      <div className="mt-0.5 text-base font-bold text-[var(--text-primary)]">
+                        {course.modules.length}
+                      </div>
+                    </div>
+                    <div className="rounded border border-[var(--border-subtle)] bg-slate-50/70 p-3 dark:bg-slate-900/40">
+                      <div className="text-[11px] text-[var(--text-muted)]">Total Materi</div>
+                      <div className="mt-0.5 text-base font-bold text-[var(--text-primary)]">
+                        {allLessons.length}
+                      </div>
+                    </div>
+                    <div className="rounded border border-[var(--border-subtle)] bg-slate-50/70 p-3 dark:bg-slate-900/40">
+                      <div className="text-[11px] text-[var(--text-muted)]">Durasi Estimasi</div>
+                      <div className="mt-0.5 text-base font-bold text-[var(--text-primary)]">
+                        {course.duration_hours} Jam
+                      </div>
+                    </div>
+                    <div className="rounded border border-[var(--border-subtle)] bg-slate-50/70 p-3 dark:bg-slate-900/40">
+                      <div className="text-[11px] text-[var(--text-muted)]">Passing Score</div>
+                      <div className="mt-0.5 text-base font-bold text-[var(--text-primary)]">
+                        {course.passing_score}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      Deskripsi Course
+                    </h3>
+                    {course.description ? (
+                      <div
+                        className="genmatika-prose"
+                        dangerouslySetInnerHTML={{
+                          __html: sanitizeArticleHtml(course.description),
+                        }}
+                      />
+                    ) : (
+                      <p className="text-sm text-[var(--text-muted)]">
+                        Belum ada deskripsi course.
+                      </p>
+                    )}
+                  </div>
+
+                  {currentLesson &&
+                    currentLesson.lesson_type !== "article" &&
+                    currentLesson.content_markdown && (
+                      <div className="border-t border-[var(--border-subtle)] pt-4">
+                        <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                          Catatan Materi Ini
+                        </h3>
+                        <div
+                          className="genmatika-prose"
+                          dangerouslySetInnerHTML={{
+                            __html: sanitizeArticleHtml(currentLesson.content_markdown),
+                          }}
+                        />
+                      </div>
+                    )}
                 </div>
               )}
 
@@ -659,7 +883,7 @@ export default function CoursePlayerPage() {
                         <button
                           type="button"
                           onClick={() => setReplyToId(null)}
-                          className="underline cursor-pointer"
+                          className="cursor-pointer underline"
                         >
                           Batal
                         </button>
@@ -685,7 +909,7 @@ export default function CoursePlayerPage() {
                   <div className="space-y-4">
                     {rootDiscussions.length === 0 ? (
                       <p className="text-xs text-[var(--text-muted)]">
-                        Belum ada pertanyaan di forum Q&A course ini.
+                        Belum ada pertanyaan di forum Q&amp;A course ini.
                       </p>
                     ) : (
                       rootDiscussions.map((d) => {
@@ -707,7 +931,7 @@ export default function CoursePlayerPage() {
                               <button
                                 type="button"
                                 onClick={() => setReplyToId(d.id)}
-                                className="font-medium text-[#1688D4] hover:underline cursor-pointer"
+                                className="cursor-pointer font-medium text-[#1688D4] hover:underline"
                               >
                                 Balas
                               </button>
@@ -739,30 +963,94 @@ export default function CoursePlayerPage() {
 
               {activeTab === "assignment" && (
                 <div className="space-y-6">
+                  {canManage && (
+                    <div className="flex justify-end">
+                      <Button
+                        size="sm"
+                        variant="cta"
+                        onClick={() => {
+                          setEditingAssignment(null);
+                          setAssignmentModalOpen(true);
+                        }}
+                      >
+                        <Plus className="h-3.5 w-3.5" /> Tambah Tugas
+                      </Button>
+                    </div>
+                  )}
+
                   {course.assignments.length === 0 ? (
                     <p className="text-xs text-[var(--text-muted)]">
                       Belum ada tugas proyek untuk course ini.
                     </p>
                   ) : (
                     course.assignments.map((assign) => (
-                      <div key={assign.id} className="space-y-4">
+                      <div
+                        key={assign.id}
+                        className="space-y-4 rounded border border-[var(--border-subtle)] p-4"
+                      >
                         <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div>
-                            <h3 className="text-base font-bold">{assign.title}</h3>
-                            <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
-                              {assign.description}
-                            </p>
+                          <div className="min-w-0 flex-1 space-y-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h3 className="text-base font-bold text-[var(--text-primary)]">
+                                {assign.title}
+                              </h3>
+                              <Badge variant="outline">Maks. {assign.max_score} poin</Badge>
+                              {assign.deadline_at && (
+                                <Badge variant="warning">
+                                  Tenggat: {formatShortDate(assign.deadline_at)}
+                                </Badge>
+                              )}
+                              {showLearnerControls && assign.my_submission && (
+                                <Badge
+                                  variant={
+                                    assign.my_submission.status === "graded"
+                                      ? "success"
+                                      : "warning"
+                                  }
+                                >
+                                  {assign.my_submission.status === "graded"
+                                    ? `Dinilai: ${assign.my_submission.score}`
+                                    : "Sudah Dikumpulkan"}
+                                </Badge>
+                              )}
+                            </div>
+                            {assign.description && (
+                              <div
+                                className="genmatika-prose text-xs"
+                                dangerouslySetInnerHTML={{
+                                  __html: sanitizeArticleHtml(assign.description),
+                                }}
+                              />
+                            )}
                           </div>
-                          {assign.my_submission && (
-                            <Badge
-                              variant={
-                                assign.my_submission.status === "graded" ? "success" : "warning"
-                              }
-                            >
-                              {assign.my_submission.status === "graded"
-                                ? `Dinilai: ${assign.my_submission.score}`
-                                : "Sudah Dikumpulkan"}
-                            </Badge>
+
+                          {canManage && (
+                            <div className="flex items-center gap-1.5">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => {
+                                  setEditingAssignment(assign);
+                                  setAssignmentModalOpen(true);
+                                }}
+                              >
+                                <Pencil className="h-3.5 w-3.5" /> Edit
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="text-[#DC2626] hover:bg-red-50 hover:text-[#DC2626] dark:hover:bg-red-950/30"
+                                onClick={() =>
+                                  setDeleteTarget({
+                                    kind: "assignment",
+                                    id: assign.id,
+                                    label: assign.title,
+                                  })
+                                }
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
                           )}
                         </div>
 
@@ -782,9 +1070,11 @@ export default function CoursePlayerPage() {
                                     <span className="font-semibold text-[var(--text-primary)]">
                                       {c.criterion_name}
                                     </span>
-                                    <span className="ml-2 text-[var(--text-muted)]">
-                                      — {c.description}
-                                    </span>
+                                    {c.description && (
+                                      <span className="ml-2 text-[var(--text-muted)]">
+                                        — {c.description}
+                                      </span>
+                                    )}
                                   </div>
                                   <Badge variant="info">Bobot {c.weight}%</Badge>
                                 </div>
@@ -793,41 +1083,48 @@ export default function CoursePlayerPage() {
                           </div>
                         )}
 
-                        {assign.my_submission?.feedback && (
+                        {showLearnerControls && assign.my_submission?.feedback && (
                           <div className="rounded border border-[var(--border-subtle)] bg-slate-50 p-3 text-xs text-[#159B79] dark:bg-slate-900/50">
                             <strong>Umpan Balik Mentor:</strong> {assign.my_submission.feedback}
                           </div>
                         )}
 
-                        {/* Student Submission Form */}
-                        <form
-                          onSubmit={(e) => handleAssignmentSubmit(e, assign.id)}
-                          className="space-y-3 rounded border border-[var(--border-subtle)] p-4"
-                        >
-                          <div className="text-xs font-bold text-[var(--text-primary)]">
-                            Kumpulkan Karya / Proyek Anda
-                          </div>
-                          <textarea
-                            rows={3}
-                            value={subText}
-                            onChange={(e) => setSubText(e.target.value)}
-                            placeholder="Ringkasan hasil proyek atau jawaban studi kasus..."
-                            required
-                            className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm"
-                          />
-                          <Input
-                            value={subUrl}
-                            onChange={(e) => setSubUrl(e.target.value)}
-                            placeholder="Tautan GitHub / Demo / Dokumen (opsional)"
-                          />
-                          {subNotice && (
-                            <p className="text-xs font-medium text-[#159B79]">{subNotice}</p>
-                          )}
-                          <Button type="submit" variant="cta" size="sm" disabled={isSubmittingAssign}>
-                            {isSubmittingAssign && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                            Kirim Tugas Proyek
-                          </Button>
-                        </form>
+                        {/* Student Submission Form — Learner Mode Only */}
+                        {showLearnerControls && (
+                          <form
+                            onSubmit={(e) => handleAssignmentSubmit(e, assign.id)}
+                            className="space-y-3 rounded border border-[var(--border-subtle)] p-4"
+                          >
+                            <div className="text-xs font-bold text-[var(--text-primary)]">
+                              Kumpulkan Karya / Proyek Anda
+                            </div>
+                            <textarea
+                              rows={3}
+                              value={subText}
+                              onChange={(e) => setSubText(e.target.value)}
+                              placeholder="Ringkasan hasil proyek atau jawaban studi kasus..."
+                              required
+                              className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm"
+                            />
+                            <Input
+                              value={subUrl}
+                              onChange={(e) => setSubUrl(e.target.value)}
+                              placeholder="Tautan GitHub / Demo / Dokumen (opsional)"
+                            />
+                            {subNotice && (
+                              <p className="text-xs font-medium text-[#159B79]">{subNotice}</p>
+                            )}
+                            <Button
+                              type="submit"
+                              variant="cta"
+                              size="sm"
+                              disabled={isSubmittingAssign}
+                            >
+                              {isSubmittingAssign && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                              Kirim Tugas Proyek
+                            </Button>
+                          </form>
+                        )}
 
                         {canGrade && <MentorGradingSection assignment={assign} />}
                       </div>
@@ -838,109 +1135,183 @@ export default function CoursePlayerPage() {
 
               {activeTab === "quiz" && (
                 <div className="space-y-6">
+                  {canManage && (
+                    <div className="flex justify-end">
+                      <Button
+                        size="sm"
+                        variant="cta"
+                        onClick={() => {
+                          setEditingQuizId(null);
+                          setQuizModalOpen(true);
+                        }}
+                      >
+                        <Plus className="h-3.5 w-3.5" /> Tambah Kuis
+                      </Button>
+                    </div>
+                  )}
+
                   {course.quizzes.length === 0 ? (
                     <p className="text-xs text-[var(--text-muted)]">
                       Belum ada kuis dasar pada course ini.
                     </p>
                   ) : (
-                    course.quizzes.map((quiz) => (
-                      <div key={quiz.id} className="space-y-4">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div>
-                            <h3 className="text-base font-bold">{quiz.title}</h3>
-                            <p className="text-xs text-[var(--text-muted)]">
-                              {quiz.description} • KKM: {quiz.passing_score}
-                            </p>
-                          </div>
-                          {quiz.best_score != null && (
-                            <Badge variant={quiz.passed ? "success" : "warning"}>
-                              Skor Terbaik: {quiz.best_score}
-                            </Badge>
-                          )}
-                        </div>
-
-                        {quizResult && (
-                          <div
-                            className={`rounded border border-[var(--border-subtle)] bg-slate-50 p-4 text-sm dark:bg-slate-900/50 ${
-                              quizResult.passed
-                                ? "text-[#159B79]"
-                                : "text-amber-700 dark:text-amber-400"
-                            }`}
-                          >
-                            <div className="font-bold">
-                              Skor Anda: {quizResult.score} ({quizResult.correct_count}/
-                              {quizResult.total_questions} benar) —{" "}
-                              {quizResult.passed ? "LULUS!" : "Belum Mencapai KKM"}
+                    course.quizzes.map((quiz: CourseQuizItem) => {
+                      const quizResult = quizResults[quiz.id];
+                      return (
+                        <div
+                          key={quiz.id}
+                          className="space-y-4 rounded border border-[var(--border-subtle)] p-4"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <h3 className="text-base font-bold text-[var(--text-primary)]">
+                                {quiz.title}
+                              </h3>
+                              <p className="text-xs text-[var(--text-muted)]">
+                                {quiz.description} • KKM: {quiz.passing_score} •{" "}
+                                {quiz.time_limit_minutes} menit • {quiz.questions.length} soal
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              {showLearnerControls && quiz.best_score != null && (
+                                <Badge variant={quiz.passed ? "success" : "warning"}>
+                                  Skor Terbaik: {quiz.best_score}
+                                </Badge>
+                              )}
+                              {!showLearnerControls && (
+                                <Badge variant="outline">Pratinjau Soal</Badge>
+                              )}
+                              {canManage && (
+                                <>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => {
+                                      setEditingQuizId(quiz.id);
+                                      setQuizModalOpen(true);
+                                    }}
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" /> Edit
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    className="text-[#DC2626] hover:bg-red-50 hover:text-[#DC2626] dark:hover:bg-red-950/30"
+                                    onClick={() =>
+                                      setDeleteTarget({
+                                        kind: "quiz",
+                                        id: quiz.id,
+                                        label: quiz.title,
+                                      })
+                                    }
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </Button>
+                                </>
+                              )}
                             </div>
                           </div>
-                        )}
 
-                        <div className="space-y-4">
-                          {quiz.questions.map((q, qIdx) => {
-                            const review = quizResult?.reviews.find((r) => r.question_id === q.id);
-                            return (
-                              <div
-                                key={q.id}
-                                className="rounded border border-[var(--border-subtle)] p-4"
-                              >
-                                <div className="text-sm font-semibold">
-                                  {qIdx + 1}. {q.question_text}
-                                </div>
-                                <div className="mt-3 space-y-2">
-                                  {q.options.map((opt, optIdx) => (
-                                    <label
-                                      key={optIdx}
-                                      className={`flex items-center gap-2.5 rounded border px-3 py-2 text-xs cursor-pointer transition-colors ${
-                                        quizAnswers[q.id] === optIdx
-                                          ? "border-[#0B2857] bg-slate-100 font-semibold dark:border-slate-400 dark:bg-slate-800"
-                                          : "border-[var(--border-subtle)] hover:bg-slate-50 dark:hover:bg-slate-800"
+                          {showLearnerControls && quizResult && (
+                            <div
+                              className={`rounded border border-[var(--border-subtle)] bg-slate-50 p-4 text-sm dark:bg-slate-900/50 ${
+                                quizResult.passed
+                                  ? "text-[#159B79]"
+                                  : "text-amber-700 dark:text-amber-400"
+                              }`}
+                            >
+                              <div className="font-bold">
+                                Skor Anda: {quizResult.score} ({quizResult.correct_count}/
+                                {quizResult.total_questions} benar) —{" "}
+                                {quizResult.passed ? "LULUS!" : "Belum Mencapai KKM"}
+                              </div>
+                            </div>
+                          )}
+
+                          <div className="space-y-4">
+                            {quiz.questions.map((q, qIdx) => {
+                              const review = showLearnerControls
+                                ? quizResult?.reviews.find((r) => r.question_id === q.id)
+                                : undefined;
+                              return (
+                                <div
+                                  key={q.id}
+                                  className="rounded border border-[var(--border-subtle)] p-4"
+                                >
+                                  <div className="text-sm font-semibold">
+                                    {qIdx + 1}. {q.question_text}
+                                  </div>
+                                  <div className="mt-3 space-y-2">
+                                    {q.options.map((opt, optIdx) =>
+                                      showLearnerControls ? (
+                                        <label
+                                          key={optIdx}
+                                          className={`flex cursor-pointer items-center gap-2.5 rounded border px-3 py-2 text-xs transition-colors ${
+                                            quizAnswers[q.id] === optIdx
+                                              ? "border-[#0B2857] bg-slate-100 font-semibold dark:border-slate-400 dark:bg-slate-800"
+                                              : "border-[var(--border-subtle)] hover:bg-slate-50 dark:hover:bg-slate-800"
+                                          }`}
+                                        >
+                                          <input
+                                            type="radio"
+                                            name={`quiz-${q.id}`}
+                                            checked={quizAnswers[q.id] === optIdx}
+                                            onChange={() =>
+                                              setQuizAnswers((prev) => ({
+                                                ...prev,
+                                                [q.id]: optIdx,
+                                              }))
+                                            }
+                                            className="accent-[#0B2857]"
+                                          />
+                                          <span>{opt}</span>
+                                        </label>
+                                      ) : (
+                                        <div
+                                          key={optIdx}
+                                          className="flex items-center gap-2.5 rounded border border-[var(--border-subtle)] bg-slate-50/50 px-3 py-2 text-xs text-[var(--text-secondary)] dark:bg-slate-900/40"
+                                        >
+                                          <span className="font-mono font-semibold text-[var(--text-muted)]">
+                                            {String.fromCharCode(65 + optIdx)}.
+                                          </span>
+                                          <span>{opt}</span>
+                                        </div>
+                                      ),
+                                    )}
+                                  </div>
+                                  {review && (
+                                    <div
+                                      className={`mt-2.5 rounded-sm border border-[var(--border-subtle)] bg-slate-50 px-3 py-1.5 text-xs dark:bg-slate-900/50 ${
+                                        review.is_correct ? "text-[#159B79]" : "text-[#DC2626]"
                                       }`}
                                     >
-                                      <input
-                                        type="radio"
-                                        name={`quiz-${q.id}`}
-                                        checked={quizAnswers[q.id] === optIdx}
-                                        onChange={() =>
-                                          setQuizAnswers((prev) => ({ ...prev, [q.id]: optIdx }))
-                                        }
-                                        className="accent-[#0B2857]"
-                                      />
-                                      <span>{opt}</span>
-                                    </label>
-                                  ))}
+                                      {review.is_correct ? "Benar! " : "Kurang tepat. "}
+                                      {review.explanation}
+                                    </div>
+                                  )}
                                 </div>
-                                {review && (
-                                  <div
-                                    className={`mt-2.5 rounded-sm border border-[var(--border-subtle)] bg-slate-50 px-3 py-1.5 text-xs dark:bg-slate-900/50 ${
-                                      review.is_correct
-                                        ? "text-[#159B79]"
-                                        : "text-[#DC2626]"
-                                    }`}
-                                  >
-                                    {review.is_correct ? "Benar! " : "Kurang tepat. "}
-                                    {review.explanation}
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
+                              );
+                            })}
+                          </div>
 
-                        <Button
-                          variant="cta"
-                          disabled={isSubmittingQuiz}
-                          onClick={() =>
-                            handleQuizSubmit(
-                              quiz.id,
-                              quiz.questions.map((q) => q.id),
-                            )
-                          }
-                        >
-                          {isSubmittingQuiz && <Loader2 className="h-4 w-4 animate-spin" />}
-                          Kirim Jawaban Kuis
-                        </Button>
-                      </div>
-                    ))
+                          {showLearnerControls && (
+                            <Button
+                              variant="cta"
+                              disabled={isSubmittingQuiz}
+                              onClick={() =>
+                                handleQuizSubmit(
+                                  quiz.id,
+                                  quiz.questions.map((q) => q.id),
+                                )
+                              }
+                            >
+                              {isSubmittingQuiz && <Loader2 className="h-4 w-4 animate-spin" />}
+                              Kirim Jawaban Kuis
+                            </Button>
+                          )}
+                        </div>
+                      );
+                    })
                   )}
                 </div>
               )}
@@ -955,143 +1326,285 @@ export default function CoursePlayerPage() {
               <CardTitle>Kurikulum Course</CardTitle>
               {canManage && (
                 <div className="flex gap-1.5">
-                  <Dialog open={modModalOpen} onOpenChange={setModModalOpen}>
-                    <DialogTrigger asChild>
-                      <Button size="sm" variant="outline">
-                        <Plus className="h-3.5 w-3.5" /> Modul
-                      </Button>
-                    </DialogTrigger>
-                    <DialogContent>
-                      <DialogHeader>
-                        <DialogTitle>Tambah Modul Baru</DialogTitle>
-                      </DialogHeader>
-                      <form onSubmit={handleCreateModule} className="space-y-3">
-                        <Input
-                          value={modTitle}
-                          onChange={(e) => setModTitle(e.target.value)}
-                          placeholder="Judul Modul"
-                          required
-                        />
-                        <Button type="submit" variant="cta" disabled={isCreatingMod}>
-                          Simpan Modul
-                        </Button>
-                      </form>
-                    </DialogContent>
-                  </Dialog>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setEditingModule(null);
+                      setModModalOpen(true);
+                    }}
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Modul
+                  </Button>
 
                   {course.modules.length > 0 && (
-                    <Dialog open={lessonModalOpen} onOpenChange={setLessonModalOpen}>
-                      <DialogTrigger asChild>
-                        <Button
-                          size="sm"
-                          variant="electric"
-                          onClick={() => setLessonModuleId(course.modules[0].id)}
-                        >
-                          <Plus className="h-3.5 w-3.5" /> Lesson
-                        </Button>
-                      </DialogTrigger>
-                      <DialogContent>
-                        <DialogHeader>
-                          <DialogTitle>Tambah Lesson (YouTube / Artikel / PDF)</DialogTitle>
-                          <DialogDescription>
-                            Video pembelajaran menggunakan URL YouTube yang sudah terpublikasi.
-                          </DialogDescription>
-                        </DialogHeader>
-                        <form onSubmit={handleCreateLesson} className="space-y-3">
-                          <select
-                            value={lessonModuleId}
-                            onChange={(e) => setLessonModuleId(e.target.value)}
-                            className="flex h-10 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
-                          >
-                            {course.modules.map((m) => (
-                              <option key={m.id} value={m.id}>{m.title}</option>
-                            ))}
-                          </select>
-                          <Input
-                            value={lessonTitle}
-                            onChange={(e) => setLessonTitle(e.target.value)}
-                            placeholder="Judul Materi"
-                            required
-                          />
-                          <select
-                            value={lessonType}
-                            onChange={(e) => setLessonType(e.target.value)}
-                            className="flex h-10 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
-                          >
-                            <option value="youtube_video">Video YouTube Terpublikasi</option>
-                            <option value="article">Artikel Interaktif</option>
-                            <option value="pdf">Dokumen PDF</option>
-                            <option value="live_link">Tautan Live Class</option>
-                          </select>
-                          {lessonType === "youtube_video" && (
-                            <Input
-                              value={lessonVideoUrl}
-                              onChange={(e) => setLessonVideoUrl(e.target.value)}
-                              placeholder="https://www.youtube.com/watch?v=..."
-                              required
-                            />
-                          )}
-                          <textarea
-                            rows={3}
-                            value={lessonMarkdown}
-                            onChange={(e) => setLessonMarkdown(e.target.value)}
-                            placeholder="Catatan / isi materi..."
-                            className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm"
-                          />
-                          <Button type="submit" variant="cta" disabled={isCreatingLesson}>
-                            Simpan Lesson
-                          </Button>
-                        </form>
-                      </DialogContent>
-                    </Dialog>
+                    <Button
+                      size="sm"
+                      variant="electric"
+                      onClick={() => {
+                        setEditingLesson(null);
+                        setDefaultLessonModuleId(course.modules[0].id);
+                        setLessonModalOpen(true);
+                      }}
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Lesson
+                    </Button>
                   )}
                 </div>
               )}
             </CardHeader>
             <CardContent className="space-y-4">
-              {course.modules.map((mod) => (
-                <div key={mod.id} className="space-y-1.5">
-                  <div className="text-xs font-bold uppercase tracking-wide text-[var(--text-muted)]">
-                    {mod.title}
-                  </div>
-                  <div className="space-y-1">
-                    {mod.lessons.map((lesson) => {
-                      const active = currentLesson?.id === lesson.id;
-                      const done = lesson.progress_status === "completed";
-                      return (
-                        <button
-                          key={lesson.id}
-                          type="button"
-                          onClick={() => setSelectedLessonId(lesson.id)}
-                          className={`flex w-full items-center justify-between gap-2 rounded px-3 py-2.5 text-left text-xs transition-colors cursor-pointer ${
-                            active
-                              ? "bg-[#1688D4] text-white font-semibold"
-                              : "bg-slate-50/70 text-[var(--text-primary)] hover:bg-slate-100 dark:bg-slate-900/50 dark:hover:bg-slate-800"
-                          }`}
-                        >
-                          <span className="flex min-w-0 items-center gap-2">
-                            {done ? (
-                              <CheckCircle2
-                                className={`h-4 w-4 shrink-0 ${
-                                  active ? "text-white" : "text-[#159B79]"
+              {course.modules.length === 0 ? (
+                <p className="py-4 text-center text-xs text-[var(--text-muted)]">
+                  Belum ada modul.
+                  {canManage ? ' Klik "+ Modul" untuk menyusun kurikulum.' : ""}
+                </p>
+              ) : (
+                course.modules.map((mod) => (
+                  <div key={mod.id} className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0 truncate text-xs font-bold uppercase tracking-wide text-[var(--text-muted)]">
+                        {mod.title}
+                      </div>
+                      {canManage && (
+                        <div className="flex shrink-0 items-center gap-0.5">
+                          <button
+                            type="button"
+                            title="Tambah materi ke modul ini"
+                            onClick={() => {
+                              setEditingLesson(null);
+                              setDefaultLessonModuleId(mod.id);
+                              setLessonModalOpen(true);
+                            }}
+                            className="cursor-pointer rounded p-1 text-[var(--text-muted)] hover:bg-slate-100 hover:text-[#1688D4] dark:hover:bg-slate-800"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            title="Edit modul"
+                            onClick={() => {
+                              setEditingModule(mod);
+                              setModModalOpen(true);
+                            }}
+                            className="cursor-pointer rounded p-1 text-[var(--text-muted)] hover:bg-slate-100 hover:text-[var(--text-primary)] dark:hover:bg-slate-800"
+                          >
+                            <Pencil className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            title="Hapus modul"
+                            onClick={() =>
+                              setDeleteTarget({
+                                kind: "module",
+                                id: mod.id,
+                                label: mod.title,
+                              })
+                            }
+                            className="cursor-pointer rounded p-1 text-[var(--text-muted)] hover:bg-red-50 hover:text-[#DC2626] dark:hover:bg-red-950/30"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="space-y-1">
+                      {mod.lessons.length === 0 ? (
+                        <p className="rounded border border-dashed border-[var(--border-subtle)] px-3 py-2 text-[11px] text-[var(--text-muted)]">
+                          Belum ada materi pada modul ini.
+                        </p>
+                      ) : (
+                        mod.lessons.map((lesson) => {
+                          const active = currentLesson?.id === lesson.id;
+                          const done = showLearnerControls && lesson.progress_status === "completed";
+                          return (
+                            <div
+                              key={lesson.id}
+                              className={`flex items-center justify-between gap-1 rounded transition-colors ${
+                                active
+                                  ? "bg-[#1688D4] text-white"
+                                  : "bg-slate-50/70 text-[var(--text-primary)] hover:bg-slate-100 dark:bg-slate-900/50 dark:hover:bg-slate-800"
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => setSelectedLessonId(lesson.id)}
+                                className={`flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 px-3 py-2.5 text-left text-xs ${
+                                  active ? "font-semibold" : ""
                                 }`}
-                              />
-                            ) : (
-                              <PlayCircle className="h-4 w-4 shrink-0 opacity-75" />
-                            )}
-                            <span className="truncate">{lesson.title}</span>
-                          </span>
-                          <span className="shrink-0 opacity-75">{lesson.duration_minutes}m</span>
-                        </button>
-                      );
-                    })}
+                              >
+                                <span className="flex min-w-0 items-center gap-2">
+                                  {done ? (
+                                    <CheckCircle2
+                                      className={`h-4 w-4 shrink-0 ${
+                                        active ? "text-white" : "text-[#159B79]"
+                                      }`}
+                                    />
+                                  ) : (
+                                    <LessonTypeIcon
+                                      type={lesson.lesson_type}
+                                      className="h-4 w-4 shrink-0 opacity-80"
+                                    />
+                                  )}
+                                  <span className="truncate">{lesson.title}</span>
+                                </span>
+                                <span className="shrink-0 opacity-75">
+                                  {lesson.duration_minutes}m
+                                </span>
+                              </button>
+
+                              {canManage && (
+                                <div className="flex shrink-0 items-center gap-0.5 pr-1.5">
+                                  <button
+                                    type="button"
+                                    title="Edit materi"
+                                    onClick={() => {
+                                      setEditingLesson(lesson);
+                                      setDefaultLessonModuleId(lesson.module_id);
+                                      setLessonModalOpen(true);
+                                    }}
+                                    className={`cursor-pointer rounded p-1 transition-colors ${
+                                      active
+                                        ? "text-white/85 hover:bg-white/20 hover:text-white"
+                                        : "text-[var(--text-muted)] hover:bg-slate-200 hover:text-[var(--text-primary)] dark:hover:bg-slate-700"
+                                    }`}
+                                  >
+                                    <Pencil className="h-3 w-3" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title="Hapus materi"
+                                    onClick={() =>
+                                      setDeleteTarget({
+                                        kind: "lesson",
+                                        id: lesson.id,
+                                        label: lesson.title,
+                                      })
+                                    }
+                                    className={`cursor-pointer rounded p-1 transition-colors ${
+                                      active
+                                        ? "text-white/85 hover:bg-white/20 hover:text-white"
+                                        : "text-[var(--text-muted)] hover:bg-red-50 hover:text-[#DC2626] dark:hover:bg-red-950/30"
+                                    }`}
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                ))
+              )}
             </CardContent>
           </Card>
         </div>
       </div>
+
+      {/* Authoring Modals */}
+      <CourseFormModal
+        open={courseModalOpen}
+        onOpenChange={setCourseModalOpen}
+        editingCourse={course}
+        onSaved={(updated) => {
+          if (updated.slug !== course.slug) {
+            router.replace(`${wsPrefix}/learning/${updated.slug}`);
+          }
+        }}
+      />
+
+      <ModuleFormModal
+        open={modModalOpen}
+        onOpenChange={setModModalOpen}
+        courseId={course.id}
+        nextOrderIndex={course.modules.length + 1}
+        editingModule={editingModule}
+      />
+
+      <LessonFormModal
+        open={lessonModalOpen}
+        onOpenChange={setLessonModalOpen}
+        modules={course.modules}
+        defaultModuleId={defaultLessonModuleId}
+        editingLesson={editingLesson}
+      />
+
+      <AssignmentFormModal
+        open={assignmentModalOpen}
+        onOpenChange={setAssignmentModalOpen}
+        courseId={course.id}
+        editingAssignment={editingAssignment}
+      />
+
+      <QuizFormModal
+        open={quizModalOpen}
+        onOpenChange={setQuizModalOpen}
+        courseId={course.id}
+        quizId={editingQuizId}
+      />
+
+      {/* Unified Delete Confirmation Dialog */}
+      <Dialog open={Boolean(deleteTarget)} onOpenChange={(open) => !open && setDeleteTarget(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {deleteTarget?.kind === "course"
+                ? "Arsipkan Course?"
+                : deleteTarget?.kind === "module"
+                  ? "Hapus Modul?"
+                  : deleteTarget?.kind === "lesson"
+                    ? "Hapus Materi?"
+                    : deleteTarget?.kind === "assignment"
+                      ? "Hapus Tugas Proyek?"
+                      : "Hapus Kuis Dasar?"}
+            </DialogTitle>
+            <DialogDescription>
+              {deleteTarget?.kind === "course" && (
+                <>
+                  Course <strong>{deleteTarget.label}</strong> akan diarsipkan dan disembunyikan
+                  dari katalog aktif.
+                </>
+              )}
+              {deleteTarget?.kind === "module" && (
+                <>
+                  Modul <strong>{deleteTarget.label}</strong> beserta seluruh materi di dalamnya
+                  akan dihapus permanen.
+                </>
+              )}
+              {deleteTarget?.kind === "lesson" && (
+                <>
+                  Materi <strong>{deleteTarget.label}</strong> akan dihapus permanen dari modul.
+                </>
+              )}
+              {deleteTarget?.kind === "assignment" && (
+                <>
+                  Tugas proyek <strong>{deleteTarget.label}</strong> beserta seluruh data
+                  pengumpulannya akan dihapus permanen.
+                </>
+              )}
+              {deleteTarget?.kind === "quiz" && (
+                <>
+                  Kuis dasar <strong>{deleteTarget.label}</strong> beserta pertanyaan dan riwayat
+                  percobaannya akan dihapus permanen.
+                </>
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" onClick={() => setDeleteTarget(null)}>
+              Batal
+            </Button>
+            <Button variant="destructive" disabled={isDeletingAny} onClick={handleConfirmDelete}>
+              {isDeletingAny && <Loader2 className="h-4 w-4 animate-spin" />}
+              {deleteTarget?.kind === "course" ? "Arsipkan Course" : "Ya, Hapus"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

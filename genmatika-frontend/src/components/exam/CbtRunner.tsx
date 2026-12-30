@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -36,7 +36,19 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { sanitizeArticleHtml } from "@/lib/html-content";
+import {
+  ACCESS_TOKEN_STORAGE_KEY,
+  isTokenExpiringSoon,
+  refreshAuthSession,
+} from "@/lib/auth-session";
 import { getApiErrorMessage } from "@/lib/api-error";
+import {
+  exitDocumentFullscreen,
+  getFullscreenElement,
+  isFullscreenSupported,
+  requestDocumentFullscreen,
+} from "@/lib/fullscreen";
 import { notify } from "@/lib/notify";
 import {
   useGetExamResultQuery,
@@ -230,6 +242,18 @@ function buildExamWsUrl(session: ExamSessionStart, token: string | null): string
 
 export function CbtRunner({ sessionId }: { sessionId: string }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const rawFrom = searchParams.get("from");
+  const backHref =
+    rawFrom && rawFrom.startsWith("/") && !rawFrom.startsWith("//")
+      ? rawFrom
+      : "/portal/exam";
+  const workspacePrefix = backHref.startsWith("/admin")
+    ? "/admin"
+    : backHref.startsWith("/school")
+      ? "/school"
+      : "/portal";
+
   const dispatch = useAppDispatch();
   const hydrated = useAppSelector((s) => s.auth.hydrated);
   const isAuthenticated = useAppSelector((s) => s.auth.isAuthenticated);
@@ -268,11 +292,23 @@ export function CbtRunner({ sessionId }: { sessionId: string }) {
   }
 
   if (result) {
-    return <CbtResultScreen result={result} />;
+    return (
+      <CbtResultScreen
+        result={result}
+        backHref={backHref}
+        workspacePrefix={workspacePrefix}
+      />
+    );
   }
 
   if (forceEnded) {
-    return <CbtEndedLoader sessionId={sessionId} />;
+    return (
+      <CbtEndedLoader
+        sessionId={sessionId}
+        backHref={backHref}
+        workspacePrefix={workspacePrefix}
+      />
+    );
   }
 
   if (isLoading) {
@@ -306,7 +342,7 @@ export function CbtRunner({ sessionId }: { sessionId: string }) {
                 <RefreshCw className={cn("h-4 w-4", isFetching && "animate-spin")} /> Coba Lagi
               </Button>
               <Button variant="cta" asChild>
-                <Link href="/exam">
+                <Link href={backHref}>
                   <ArrowLeft className="h-4 w-4" /> Kembali ke Katalog
                 </Link>
               </Button>
@@ -318,12 +354,19 @@ export function CbtRunner({ sessionId }: { sessionId: string }) {
   }
 
   if (session.status !== "in_progress") {
-    return <CbtEndedLoader sessionId={sessionId} />;
+    return (
+      <CbtEndedLoader
+        sessionId={sessionId}
+        backHref={backHref}
+        workspacePrefix={workspacePrefix}
+      />
+    );
   }
 
   return (
     <CbtExamScreen
       session={session}
+      backHref={backHref}
       onFinished={(finished) => {
         dispatch(resetExamSession());
         setResult(finished);
@@ -345,7 +388,15 @@ function CbtLoadingScreen({ label, detail }: { label: string; detail?: string })
   );
 }
 
-function CbtEndedLoader({ sessionId }: { sessionId: string }) {
+function CbtEndedLoader({
+  sessionId,
+  backHref,
+  workspacePrefix,
+}: {
+  sessionId: string;
+  backHref: string;
+  workspacePrefix: string;
+}) {
   const { data, isLoading, isError, error, isFetching, refetch } = useGetExamResultQuery(sessionId, {
     refetchOnMountOrArgChange: true,
   });
@@ -379,7 +430,7 @@ function CbtEndedLoader({ sessionId }: { sessionId: string }) {
                 <RefreshCw className={cn("h-4 w-4", isFetching && "animate-spin")} /> Muat Ulang Hasil
               </Button>
               <Button variant="cta" asChild>
-                <Link href="/exam">
+                <Link href={backHref}>
                   <ArrowLeft className="h-4 w-4" /> Kembali ke GM-EXAM
                 </Link>
               </Button>
@@ -390,10 +441,24 @@ function CbtEndedLoader({ sessionId }: { sessionId: string }) {
     );
   }
 
-  return <CbtResultScreen result={data.data} />;
+  return (
+    <CbtResultScreen
+      result={data.data}
+      backHref={backHref}
+      workspacePrefix={workspacePrefix}
+    />
+  );
 }
 
-function CbtResultScreen({ result }: { result: ExamResult }) {
+function CbtResultScreen({
+  result,
+  backHref,
+  workspacePrefix,
+}: {
+  result: ExamResult;
+  backHref: string;
+  workspacePrefix: string;
+}) {
   const router = useRouter();
   return (
     <div className="min-h-screen bg-[var(--bg-page)]">
@@ -414,7 +479,7 @@ function CbtResultScreen({ result }: { result: ExamResult }) {
             </div>
           </div>
           <Button variant="outline" size="sm" className="border-white/20 bg-white/10 text-white hover:bg-white/20" asChild>
-            <Link href="/exam">
+            <Link href={backHref}>
               <ArrowLeft className="h-3.5 w-3.5" /> Katalog CBT
             </Link>
           </Button>
@@ -424,7 +489,8 @@ function CbtResultScreen({ result }: { result: ExamResult }) {
         <ExamResultView
           result={result}
           variant="cbt"
-          onBack={() => router.push("/exam")}
+          workspacePrefix={workspacePrefix}
+          onBack={() => router.push(backHref)}
         />
       </main>
     </div>
@@ -433,11 +499,12 @@ function CbtResultScreen({ result }: { result: ExamResult }) {
 
 interface CbtExamScreenProps {
   session: ExamSessionStart;
+  backHref: string;
   onFinished: (result: ExamResult) => void;
   onSessionEnded: () => void;
 }
 
-function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenProps) {
+function CbtExamScreen({ session, backHref, onFinished, onSessionEnded }: CbtExamScreenProps) {
   const dispatch = useAppDispatch();
   const answers = useAppSelector((s) => s.exam.answers);
   const cheatWarnings = useAppSelector((s) => s.exam.cheatWarnings);
@@ -460,7 +527,13 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
   const [lastSyncError, setLastSyncError] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState(true);
   const [warningMessage, setWarningMessage] = useState<string | null>(null);
-  const [maxWarnings, setMaxWarnings] = useState(session.max_cheat_warnings);
+  const [violationModal, setViolationModal] = useState<{
+    title: string;
+    message: string;
+    warnings: number;
+    max: number;
+  } | null>(null);
+  const [maxWarnings, setMaxWarnings] = useState(session.max_cheat_warnings || 3);
   const [wsStatus, setWsStatus] = useState<WsStatus>("connecting");
   const [replaced, setReplaced] = useState(false);
   const [wsNonce, setWsNonce] = useState(0);
@@ -492,6 +565,8 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
   const autoTriggeredRef = useRef(false);
   const replacedRef = useRef(false);
   const hasEnteredFullscreenRef = useRef(false);
+  const enteringFullscreenRef = useRef(false);
+  const pendingTabWarningRef = useRef<{ eventType: CheatEventType; message: string } | null>(null);
   const remainingRef = useRef(Math.max(0, session.remaining_seconds));
   const anchorRef = useRef<{ deadlineMs: number; offsetMs: number } | null>(null);
   const lastViolationRef = useRef<{ at: number; type: CheatEventType } | null>(null);
@@ -607,9 +682,7 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
     endedRef.current = true;
     clearLocalBuffer(session.session_id);
     dispatch(setExamSessionStatus(resultData.status));
-    if (typeof document !== "undefined" && document.fullscreenElement) {
-      void document.exitFullscreen().catch(() => {});
-    }
+    void exitDocumentFullscreen();
     onFinishedRef.current(resultData);
   };
 
@@ -652,9 +725,7 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
         return;
       }
       clearLocalBuffer(session.session_id);
-      if (typeof document !== "undefined" && document.fullscreenElement) {
-        void document.exitFullscreen().catch(() => {});
-      }
+      void exitDocumentFullscreen();
       onSessionEndedRef.current();
     }
   };
@@ -705,6 +776,9 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
     const now = Date.now();
     const last = lastViolationRef.current;
     const focusCluster: CheatEventType[] = ["tab_switch", "window_blur", "fullscreen_exit"];
+    if (enteringFullscreenRef.current && focusCluster.includes(eventType)) {
+      return;
+    }
     if (last) {
       const delta = now - last.at;
       if (
@@ -719,6 +793,16 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
       }
     }
     lastViolationRef.current = { at: now, type: eventType };
+
+    if (eventType === "tab_switch" || eventType === "window_blur") {
+      pendingTabWarningRef.current = {
+        eventType,
+        message:
+          eventType === "tab_switch"
+            ? "Sistem mendeteksi Anda berpindah tab atau meminimalkan jendela ujian."
+            : "Sistem mendeteksi Anda meninggalkan fokus jendela ujian.",
+      };
+    }
 
     const socket = wsRef.current;
     if (socket && socket.readyState === WebSocket.OPEN) {
@@ -742,17 +826,41 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
       .then((res) => {
         const ack = res?.data;
         if (!ack) return;
+        pendingTabWarningRef.current = null;
         dispatch(setCheatWarnings(ack.warnings_count));
+        const nextMax =
+          typeof ack.max_cheat_warnings === "number" && ack.max_cheat_warnings > 0
+            ? ack.max_cheat_warnings
+            : maxWarnings;
+        if (typeof ack.max_cheat_warnings === "number" && ack.max_cheat_warnings > 0) {
+          setMaxWarnings(ack.max_cheat_warnings);
+        }
         const warnText =
           ack.message || "Peringatan Anti-Cheat tercatat. Harap tetap fokus pada layar ujian.";
         setWarningMessage(warnText);
-        notify.warning(warnText);
         if (ack.action === "disqualified" || ack.session_status !== "in_progress") {
+          setViolationModal(null);
+          notify.warning(warnText);
           void finalizeFromServerRef.current(ack.session_status || "disqualified");
+          return;
         }
+        notify.warning(warnText);
+        setViolationModal({
+          title:
+            ack.event_type === "tab_switch"
+              ? "Peringatan: Pindah Tab Terdeteksi!"
+              : ack.event_type === "fullscreen_exit"
+                ? "Peringatan: Keluar Layar Penuh!"
+                : ack.event_type === "window_blur"
+                  ? "Peringatan: Fokus Jendela Terlepas!"
+                  : "Peringatan: Aktivitas Tidak Diizinkan!",
+          message: warnText,
+          warnings: ack.warnings_count,
+          max: nextMax,
+        });
       })
       .catch(() => {
-        // Network down; violation could not be delivered.
+        // Network down; fallback modal will still alert on tab return.
       });
   };
   reportViolationRef.current = reportViolation;
@@ -792,10 +900,17 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
         break;
       }
       case "cheat_ack": {
+        pendingTabWarningRef.current = null;
+        const nextWarnings =
+          typeof msg.warnings_count === "number" ? msg.warnings_count : cheatWarnings;
+        const nextMax =
+          typeof msg.max_cheat_warnings === "number" && msg.max_cheat_warnings > 0
+            ? msg.max_cheat_warnings
+            : maxWarnings;
         if (typeof msg.warnings_count === "number") {
           dispatch(setCheatWarnings(msg.warnings_count));
         }
-        if (typeof msg.max_cheat_warnings === "number") {
+        if (typeof msg.max_cheat_warnings === "number" && msg.max_cheat_warnings > 0) {
           setMaxWarnings(msg.max_cheat_warnings);
         }
         const warnText =
@@ -803,11 +918,30 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
             ? msg.message
             : "Peringatan Anti-Cheat tercatat. Harap tetap fokus pada layar ujian.";
         setWarningMessage(warnText);
-        notify.warning(warnText);
         const action = typeof msg.action === "string" ? msg.action : "";
         const status = typeof msg.session_status === "string" ? msg.session_status : "";
+        const evtType = typeof msg.event_type === "string" ? msg.event_type : "";
         if (action === "disqualified" || (status && status !== "in_progress")) {
+          setViolationModal(null);
+          notify.warning(warnText);
           void finalizeFromServerRef.current(status || "disqualified");
+          return;
+        }
+        notify.warning(warnText);
+        if (action === "warned" || nextWarnings > 0) {
+          setViolationModal({
+            title:
+              evtType === "tab_switch"
+                ? "Peringatan: Pindah Tab Terdeteksi!"
+                : evtType === "fullscreen_exit"
+                  ? "Peringatan: Keluar Layar Penuh!"
+                  : evtType === "window_blur"
+                    ? "Peringatan: Fokus Jendela Terlepas!"
+                    : "Peringatan: Aktivitas Tidak Diizinkan!",
+            message: warnText,
+            warnings: nextWarnings,
+            max: nextMax,
+          });
         }
         break;
       }
@@ -921,8 +1055,13 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
   }, [answers, ready, session.session_id]);
 
   useEffect(() => {
-    setFullscreenSupported(typeof document !== "undefined" && Boolean(document.fullscreenEnabled));
-    setIsFullscreen(typeof document !== "undefined" && Boolean(document.fullscreenElement));
+    const supported = isFullscreenSupported();
+    const active = Boolean(getFullscreenElement());
+    setFullscreenSupported(supported);
+    setIsFullscreen(active);
+    if (active) {
+      hasEnteredFullscreenRef.current = true;
+    }
   }, []);
 
   useEffect(() => {
@@ -938,9 +1077,7 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
 
   useEffect(() => {
     return () => {
-      if (typeof document !== "undefined" && document.fullscreenElement) {
-        void document.exitFullscreen().catch(() => {});
-      }
+      void exitDocumentFullscreen();
     };
   }, []);
 
@@ -1036,16 +1173,26 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
       const wait = Math.min(10000, 1000 * 2 ** Math.min(attempt, 4));
       attempt += 1;
       if (reconnectTimer) clearTimeout(reconnectTimer);
-      reconnectTimer = setTimeout(connect, wait);
+      reconnectTimer = setTimeout(() => {
+        void connect();
+      }, wait);
     };
 
-    const connect = () => {
+    const connect = async () => {
       if (disposed || endedRef.current || replacedRef.current) return;
-      const token =
+      let token =
         tokenRef.current ||
         (typeof window !== "undefined"
-          ? window.localStorage.getItem("genmatika_access_token")
+          ? window.localStorage.getItem(ACCESS_TOKEN_STORAGE_KEY)
           : null);
+      if (token && isTokenExpiringSoon(token, 60_000)) {
+        const refreshed = await refreshAuthSession(dispatch);
+        if (disposed || endedRef.current || replacedRef.current) return;
+        if (refreshed.ok) {
+          token = refreshed.payload.access_token;
+          tokenRef.current = token;
+        }
+      }
       const url = buildExamWsUrl(session, token);
       if (!url) {
         setWsStatus("closed");
@@ -1096,7 +1243,7 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
       };
     };
 
-    connect();
+    void connect();
 
     return () => {
       disposed = true;
@@ -1119,26 +1266,49 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, replaced, wsNonce, session.session_id]);
 
-  // Anti-cheat listeners: visibility, focus, fullscreen exit, copy/paste & context menu.
+  // Anti-cheat listeners: visibility, focus, fullscreen exit, copy/paste, shortcuts & context menu.
   useEffect(() => {
     if (!ready) return;
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
     const handleVisibility = () => {
       if (document.hidden) {
-        reportViolationRef.current("tab_switch", { reason: "visibility_hidden" });
+        if (!enteringFullscreenRef.current) {
+          reportViolationRef.current("tab_switch", { reason: "visibility_hidden" });
+        }
+      } else if (pendingTabWarningRef.current && !endedRef.current && !endingRef.current) {
+        const snapshot = pendingTabWarningRef.current;
+        if (fallbackTimer) clearTimeout(fallbackTimer);
+        fallbackTimer = setTimeout(() => {
+          if (pendingTabWarningRef.current && !endedRef.current && !endingRef.current) {
+            setWarningMessage(snapshot.message);
+            setViolationModal((prev) =>
+              prev ?? {
+                title:
+                  snapshot.eventType === "tab_switch"
+                    ? "Peringatan: Pindah Tab Terdeteksi!"
+                    : "Peringatan: Fokus Jendela Terlepas!",
+                message: `${snapshot.message} Harap tetap berada pada layar ujian.`,
+                warnings: Math.max(1, cheatWarnings + 1),
+                max: maxWarnings,
+              },
+            );
+            pendingTabWarningRef.current = null;
+          }
+        }, 250);
       }
     };
     const handleBlur = () => {
-      if (!document.hidden) {
+      if (!document.hidden && !enteringFullscreenRef.current) {
         reportViolationRef.current("window_blur", { reason: "window_blur" });
       }
     };
     const handleFullscreenChange = () => {
-      const active = Boolean(document.fullscreenElement);
+      const active = Boolean(getFullscreenElement());
       setIsFullscreen(active);
       if (active) {
         hasEnteredFullscreenRef.current = true;
         setFullscreenError(null);
-      } else if (hasEnteredFullscreenRef.current) {
+      } else if (hasEnteredFullscreenRef.current && !endedRef.current && !endingRef.current) {
         reportViolationRef.current("fullscreen_exit", { reason: "fullscreen_exit" });
       }
     };
@@ -1150,36 +1320,65 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
       event.preventDefault();
       reportViolationRef.current("copy_paste_attempt", { action: "contextmenu" });
     };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (endedRef.current || endingRef.current) return;
+      const key = event.key.toLowerCase();
+      const mod = event.ctrlKey || event.metaKey;
+      const isDevTools =
+        event.key === "F12" || (mod && event.shiftKey && ["i", "j", "c", "k"].includes(key));
+      const isRestrictedMod = mod && ["u", "s", "p", "t", "n", "w"].includes(key);
+      const isClipboardKey = mod && ["c", "v", "x"].includes(key);
+      const isPrintScreen = event.key === "PrintScreen";
+      if (isDevTools || isRestrictedMod || isClipboardKey || isPrintScreen) {
+        event.preventDefault();
+        reportViolationRef.current("copy_paste_attempt", {
+          action: "blocked_shortcut",
+          key: event.key,
+        });
+      }
+    };
     document.addEventListener("visibilitychange", handleVisibility);
     window.addEventListener("blur", handleBlur);
     document.addEventListener("fullscreenchange", handleFullscreenChange);
+    document.addEventListener("webkitfullscreenchange", handleFullscreenChange);
     document.addEventListener("copy", handleClipboard);
     document.addEventListener("cut", handleClipboard);
     document.addEventListener("paste", handleClipboard);
     document.addEventListener("contextmenu", handleContextMenu);
+    window.addEventListener("keydown", handleKeyDown);
     return () => {
+      if (fallbackTimer) clearTimeout(fallbackTimer);
       document.removeEventListener("visibilitychange", handleVisibility);
       window.removeEventListener("blur", handleBlur);
       document.removeEventListener("fullscreenchange", handleFullscreenChange);
+      document.removeEventListener("webkitfullscreenchange", handleFullscreenChange);
       document.removeEventListener("copy", handleClipboard);
       document.removeEventListener("cut", handleClipboard);
       document.removeEventListener("paste", handleClipboard);
       document.removeEventListener("contextmenu", handleContextMenu);
+      window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [ready]);
+  }, [ready, cheatWarnings, maxWarnings]);
 
   const enterFullscreen = async () => {
     setFullscreenError(null);
     if (typeof document === "undefined") return;
-    if (!document.fullscreenEnabled) {
+    if (!isFullscreenSupported()) {
       const msg = "Browser ini tidak mendukung mode layar penuh.";
       setFullscreenError(msg);
       notify.warning(msg);
       return;
     }
-    try {
-      await document.documentElement.requestFullscreen();
-    } catch {
+    enteringFullscreenRef.current = true;
+    const ok = await requestDocumentFullscreen();
+    window.setTimeout(() => {
+      enteringFullscreenRef.current = false;
+    }, 1000);
+    if (ok) {
+      hasEnteredFullscreenRef.current = true;
+      setIsFullscreen(true);
+      setFullscreenError(null);
+    } else {
       const msg =
         "Gagal masuk mode layar penuh. Pastikan izin layar penuh diizinkan, lalu klik tombol sekali lagi.";
       setFullscreenError(msg);
@@ -1234,7 +1433,7 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
               Hubungi pengelola ujian. Sesi tidak dapat dikerjakan tanpa butir soal.
             </p>
             <Button variant="cta" className="mt-5" asChild>
-              <Link href="/exam">
+              <Link href={backHref}>
                 <ArrowLeft className="h-4 w-4" /> Kembali ke Katalog
               </Link>
             </Button>
@@ -1270,11 +1469,7 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
   );
   const locked = submitting || endingOverlay !== null;
   const showFullscreenGate =
-    session.strict_anticheat &&
-    fullscreenSupported &&
-    !isFullscreen &&
-    !replaced &&
-    !endingOverlay;
+    fullscreenSupported && !isFullscreen && !replaced && !endingOverlay;
   const recentCheatLabels = warningMessage
     ? warningMessage
     : "Aktivitas pelanggaran tercatat pada audit log. Tetap fokus pada layar ujian.";
@@ -1308,11 +1503,9 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
                 <span>
                   {orderedQuestions.length} soal • {formatScore(totalPoints)} poin
                 </span>
-                {session.strict_anticheat && (
-                  <span className="inline-flex items-center gap-1 text-amber-200">
-                    <ShieldAlert className="h-3 w-3" /> Anti-Cheat Ketat
-                  </span>
-                )}
+                <span className="inline-flex items-center gap-1 text-amber-200">
+                  <ShieldAlert className="h-3 w-3" /> Anti-Cheat Aktif · Layar Penuh &amp; Anti Pindah Tab
+                </span>
               </div>
             </div>
           </div>
@@ -1375,11 +1568,33 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
               </span>
             )}
 
-            {cheatWarnings > 0 && (
-              <span className="inline-flex items-center gap-1.5 rounded bg-red-500/20 px-2.5 py-1.5 text-[11px] font-semibold text-red-100">
-                <ShieldAlert className="h-3.5 w-3.5" /> {cheatWarnings}/{maxWarnings}
+            {fullscreenSupported && (
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-[11px] font-medium",
+                  isFullscreen
+                    ? "bg-emerald-500/15 text-emerald-200"
+                    : "bg-amber-500/20 text-amber-100",
+                )}
+                title={isFullscreen ? "Mode layar penuh aktif" : "Mode layar penuh belum aktif"}
+              >
+                <Maximize className="h-3.5 w-3.5" /> {isFullscreen ? "Layar Penuh" : "Non-Fullscreen"}
               </span>
             )}
+
+            <span
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-[11px] font-semibold",
+                cheatWarnings >= maxWarnings
+                  ? "bg-red-600/80 text-white"
+                  : cheatWarnings > 0
+                    ? "bg-amber-500/25 text-amber-100"
+                    : "bg-white/10 text-blue-100",
+              )}
+              title="Jumlah peringatan pelanggaran anti-cheat"
+            >
+              <ShieldAlert className="h-3.5 w-3.5" /> Peringatan {cheatWarnings}/{maxWarnings}
+            </span>
 
             <Button
               variant="cta"
@@ -1462,11 +1677,14 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
                 </Button>
               </div>
 
-              <div className="mt-5 text-base leading-relaxed font-medium whitespace-pre-line text-[var(--text-primary)] sm:text-[17px]">
-                {selectedQuestion.question_text}
-              </div>
+              <div
+                className="genmatika-prose mt-5 select-none text-base sm:text-[17px]"
+                dangerouslySetInnerHTML={{
+                  __html: sanitizeArticleHtml(selectedQuestion.question_text),
+                }}
+              />
 
-              <div className="mt-6">
+              <div className="mt-6 select-none [&_input]:select-text [&_textarea]:select-text">
                 <QuestionAnswerInput
                   question={selectedQuestion}
                   payload={selectedPayload}
@@ -1598,9 +1816,9 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
                 </p>
                 <p className="flex gap-2">
                   <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#FF9418]" />
-                  {session.strict_anticheat
-                    ? "Anti-Cheat ketat: wajib layar penuh; keluar layar penuh dan pindah fokus dicatat serta dapat mendiskualifikasi."
-                    : "Pelanggaran fokus, layar penuh, dan copy-paste tetap dicatat di audit log."}
+                  Anti-Cheat aktif: wajib layar penuh, dilarang berpindah tab/jendela, dan
+                  copy-paste/pintasan diblokir. Melebihi {maxWarnings} peringatan akan
+                  mendiskualifikasi sesi secara otomatis.
                 </p>
               </CardContent>
             </Card>
@@ -1706,32 +1924,107 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
         </DialogContent>
       </Dialog>
 
-      {/* Strict Fullscreen Gate */}
+      {/* Mandatory Fullscreen Gate (ALL CBT Sessions) */}
       {showFullscreenGate && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-[#071B3B]/95 p-4 backdrop-blur-sm">
           <Card className="w-full max-w-md">
             <CardContent className="p-6 text-center sm:p-8">
-              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded border border-[var(--border-subtle)] bg-slate-50 text-[#1688D4] dark:bg-slate-900/50">
-                <Maximize className="h-7 w-7" />
+              <div
+                className={cn(
+                  "mx-auto flex h-14 w-14 items-center justify-center rounded border border-[var(--border-subtle)] bg-slate-50 dark:bg-slate-900/50",
+                  hasEnteredFullscreenRef.current ? "text-[#DC2626]" : "text-[#1688D4]",
+                )}
+              >
+                {hasEnteredFullscreenRef.current ? (
+                  <ShieldAlert className="h-7 w-7" />
+                ) : (
+                  <Maximize className="h-7 w-7" />
+                )}
               </div>
               <h2 className="mt-4 text-lg font-bold text-[var(--text-primary)]">
-                Mode Layar Penuh Wajib
+                {hasEnteredFullscreenRef.current
+                  ? "Anda Keluar dari Mode Layar Penuh!"
+                  : "Mode Layar Penuh & Anti-Cheat Wajib"}
               </h2>
-              <p className="mt-2 text-sm leading-relaxed text-[var(--text-muted)]">
-                Ujian ini menggunakan Anti-Cheat Ketat. Masuk ke mode layar penuh untuk melanjutkan
-                pengerjaan. Timer ujian tetap berjalan di server.
-              </p>
+              {hasEnteredFullscreenRef.current ? (
+                <div className="mt-2 space-y-2 text-sm leading-relaxed text-[var(--text-muted)]">
+                  <p>
+                    Pelanggaran tercatat pada audit log ujian. Kembali ke mode layar penuh untuk
+                    melanjutkan pengerjaan soal.
+                  </p>
+                  <div className="rounded border border-red-200 bg-red-50/70 px-3 py-2 text-xs font-semibold text-[#DC2626] dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300">
+                    Peringatan {cheatWarnings}/{maxWarnings}
+                    {warningMessage ? ` — ${warningMessage}` : ""}
+                  </div>
+                </div>
+              ) : (
+                <div className="mt-3 space-y-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-page)] p-3.5 text-left text-xs text-[var(--text-secondary)]">
+                  <p className="font-semibold text-[var(--text-primary)]">
+                    Aturan Anti-Cheat Ujian CBT:
+                  </p>
+                  <ul className="list-disc space-y-1 pl-4">
+                    <li>Layar wajib penuh selama pengerjaan ujian berlangsung.</li>
+                    <li>Dilarang berpindah tab, meminimalkan browser, atau membuka aplikasi lain.</li>
+                    <li>Klik kanan, salin/tempel, dan pintasan DevTools/tab diblokir.</li>
+                    <li>
+                      Maksimal <strong>{maxWarnings} peringatan</strong>; pelanggaran berikutnya
+                      otomatis mendiskualifikasi sesi.
+                    </li>
+                  </ul>
+                </div>
+              )}
               {fullscreenError && (
                 <p className="mt-3 rounded border border-[var(--border-subtle)] bg-slate-50 px-3 py-2 text-xs text-red-700 dark:bg-slate-900/50 dark:text-red-300">
                   {fullscreenError}
                 </p>
               )}
               <Button variant="cta" className="mt-5 w-full" onClick={() => void enterFullscreen()}>
-                <Maximize className="h-4 w-4" /> Masuk Layar Penuh &amp; Lanjutkan
+                <Maximize className="h-4 w-4" />
+                {hasEnteredFullscreenRef.current
+                  ? "Kembali ke Layar Penuh & Lanjutkan"
+                  : "Masuk Layar Penuh & Mulai Mengerjakan"}
               </Button>
               <p className="mt-3 text-[11px] text-[var(--text-muted)]">
-                Timer tersisa: <strong>{formatSecondsClock(remainingSeconds)}</strong>
+                Timer server tetap berjalan — tersisa:{" "}
+                <strong>{formatSecondsClock(remainingSeconds)}</strong>
               </p>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* Anti-Tab-Switch / Violation Warning Modal */}
+      {violationModal && !showFullscreenGate && !replaced && !endingOverlay && (
+        <div className="fixed inset-0 z-[75] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm">
+          <Card className="w-full max-w-md border-amber-300 dark:border-amber-800">
+            <CardContent className="p-6 text-center sm:p-8">
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded border border-amber-200 bg-amber-50 text-[#B45309] dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300">
+                <ShieldAlert className="h-7 w-7" />
+              </div>
+              <h2 className="mt-4 text-lg font-bold text-[var(--text-primary)]">
+                {violationModal.title}
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
+                {violationModal.message}
+              </p>
+              <div className="mt-4 rounded border border-red-200 bg-red-50/70 px-3 py-2 text-xs font-semibold text-[#DC2626] dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300">
+                Status Peringatan: {violationModal.warnings}/{violationModal.max}
+                {violationModal.warnings >= violationModal.max
+                  ? " — Pelanggaran berikutnya akan mendiskualifikasi sesi!"
+                  : ""}
+              </div>
+              <Button
+                variant="cta"
+                className="mt-5 w-full"
+                onClick={() => {
+                  setViolationModal(null);
+                  if (fullscreenSupported && !getFullscreenElement()) {
+                    void enterFullscreen();
+                  }
+                }}
+              >
+                Saya Mengerti &amp; Kembali Mengerjakan
+              </Button>
             </CardContent>
           </Card>
         </div>
@@ -1758,7 +2051,7 @@ function CbtExamScreen({ session, onFinished, onSessionEnded }: CbtExamScreenPro
                   <Wifi className="h-4 w-4" /> Ambil Alih Kembali di Perangkat Ini
                 </Button>
                 <Button variant="outline" asChild>
-                  <Link href="/exam">
+                  <Link href={backHref}>
                     <ArrowLeft className="h-4 w-4" /> Kembali ke Katalog CBT
                   </Link>
                 </Button>

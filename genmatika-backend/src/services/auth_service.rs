@@ -277,6 +277,11 @@ pub async fn refresh_tokens(
     let user_id = Uuid::parse_str(&claims.sub)
         .map_err(|_| AppError::Unauthorized("Refresh token tidak valid".to_string()))?;
     let user = build_user_profile(db, user_id).await?;
+    if user.status != "active" {
+        return Err(AppError::Forbidden(
+            "Akun Anda sedang dinonaktifkan".to_string(),
+        ));
+    }
     let access_token = create_token(user.id, &user.email, TokenKind::Access, jwt_cfg)?;
     let new_refresh = create_token(user.id, &user.email, TokenKind::Refresh, jwt_cfg)?;
 

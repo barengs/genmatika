@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { SectionPlaceholder } from "@/components/ui/page-placeholder";
 import { CareerRadarChart } from "@/components/career/CareerRadarChart";
 import {
   useGetCareerReferencesQuery,
@@ -135,12 +136,18 @@ export function CareerAdvisorPanel() {
                   <option value="all">Semua</option>
                 </select>
               </div>
-              {isLoading && (
-                <div className="flex items-center gap-2 text-sm text-[var(--text-muted)]">
-                  <Loader2 className="h-4 w-4 animate-spin" /> Memuat antrean...
-                </div>
-              )}
-              {results.map((item) => (
+              {isLoading ? (
+                <SectionPlaceholder
+                  layout="list"
+                  rows={4}
+                  label="Memuat antrean review karier..."
+                />
+              ) : results.length === 0 ? (
+                <p className="text-sm text-[var(--text-muted)]">
+                  Tidak ada hasil asesmen pada filter ini.
+                </p>
+              ) : null}
+              {!isLoading && results.map((item) => (
                 <div key={item.id} className="rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>

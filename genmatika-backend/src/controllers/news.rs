@@ -1,7 +1,8 @@
 use axum::{
     Json,
-    extract::{Path, Query, State},
-    http::StatusCode,
+    extract::{DefaultBodyLimit, Multipart, Path, Query, State},
+    http::{StatusCode, header},
+    response::IntoResponse,
     routing::{delete, get, post, put},
 };
 use loco_rs::{app::AppContext, controller::Routes};
@@ -10,13 +11,13 @@ use uuid::Uuid;
 
 use crate::{
     dto::{ApiResponse, TableQuery},
-    error::AppResult,
+    error::{AppError, AppResult},
     middlewares::{AuthUser, OptionalAuthUser},
     services::news_service::{
         self, ArticleCommentDto, ArticleDetailDto, ArticleListItemDto, CmsCommentDto,
         CreateCommentRequest, CreateEventRequest, EventDto, InteractionRequest,
-        InteractionResultDto, ModerateCommentRequest, NewsCategoryDto, UpsertArticleRequest,
-        UpsertCategoryRequest,
+        InteractionResultDto, ModerateCommentRequest, NewsCategoryDto, NewsTagDto,
+        UploadedImageDto, UpsertArticleRequest, UpsertCategoryRequest,
     },
 };
 
@@ -356,6 +357,92 @@ pub async fn delete_event(
     )))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/news/tags",
+    tag = "News",
+    responses((status = 200, description = "Daftar tag berita", body = ApiResponse<Vec<NewsTagDto>>))
+)]
+pub async fn list_tags(
+    State(ctx): State<AppContext>,
+) -> AppResult<Json<ApiResponse<Vec<NewsTagDto>>>> {
+    let tags = news_service::list_tags(&ctx.db).await?;
+    Ok(Json(ApiResponse::ok("Daftar tag berhasil dimuat", tags)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/news/articles/{id}",
+    tag = "News",
+    security(("bearer_auth" = [])),
+    params(("id" = Uuid, Path, description = "ID Artikel")),
+    responses((status = 200, description = "Detail artikel CMS berdasarkan ID", body = ApiResponse<ArticleDetailDto>))
+)]
+pub async fn get_news_by_id(
+    State(ctx): State<AppContext>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<ApiResponse<ArticleDetailDto>>> {
+    let article = news_service::get_article_by_id(&ctx.db, &auth, id).await?;
+    Ok(Json(ApiResponse::ok("Detail artikel berhasil dimuat", article)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/news/upload-thumbnail",
+    tag = "News",
+    security(("bearer_auth" = [])),
+    responses((status = 201, description = "Thumbnail diunggah dan dikonversi ke WebP", body = ApiResponse<UploadedImageDto>))
+)]
+pub async fn upload_thumbnail(
+    auth: AuthUser,
+    mut multipart: Multipart,
+) -> AppResult<(StatusCode, Json<ApiResponse<UploadedImageDto>>)> {
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|_| AppError::BadRequest("Data unggahan tidak valid".to_string()))?
+    {
+        let name = field.name().unwrap_or("");
+        if name == "file" || name == "thumbnail" || name == "image" {
+            let bytes = field
+                .bytes()
+                .await
+                .map_err(|_| AppError::BadRequest("Gagal membaca berkas gambar".to_string()))?;
+            let uploaded = news_service::save_thumbnail_as_webp(&auth, bytes.to_vec()).await?;
+            return Ok((
+                StatusCode::CREATED,
+                Json(ApiResponse::ok(
+                    "Thumbnail berhasil diunggah dan dikonversi ke WebP",
+                    uploaded,
+                )),
+            ));
+        }
+    }
+    Err(AppError::BadRequest(
+        "Pilih berkas gambar terlebih dahulu".to_string(),
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/uploads/news/{filename}",
+    tag = "News",
+    params(("filename" = String, Path, description = "Nama file WebP")),
+    responses((status = 200, description = "Gambar WebP thumbnail berita"))
+)]
+pub async fn serve_news_upload(Path(filename): Path<String>) -> AppResult<impl IntoResponse> {
+    let bytes = news_service::read_news_upload(&filename).await?;
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "image/webp"),
+            (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+        ],
+        bytes,
+    ))
+}
+
 pub fn routes() -> Routes {
     Routes::new()
         .prefix("/api/v1")
@@ -364,6 +451,12 @@ pub fn routes() -> Routes {
             "/news/categories/{id}",
             put(update_category).delete(delete_category),
         )
+        .add("/news/tags", get(list_tags))
+        .add(
+            "/news/upload-thumbnail",
+            post(upload_thumbnail).layer(DefaultBodyLimit::max(6 * 1024 * 1024)),
+        )
+        .add("/uploads/news/{filename}", get(serve_news_upload))
         .add("/news/comments", get(list_comments_cms))
         .add(
             "/news/comments/{id}",
@@ -371,7 +464,7 @@ pub fn routes() -> Routes {
         )
         .add(
             "/news/articles/{id}",
-            put(update_news).delete(delete_news),
+            get(get_news_by_id).put(update_news).delete(delete_news),
         )
         .add("/news", get(list_news).post(create_news))
         .add("/news/{slug}", get(get_news))

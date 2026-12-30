@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { SectionPlaceholder } from "@/components/ui/page-placeholder";
 import {
   useGetPublicAlumniDetailQuery,
   useGetPublicAlumniQuery,
@@ -121,9 +122,7 @@ export function TalentPanel({ isRecruiter }: Props) {
             </div>
           ) : null}
           {isLoading && (
-            <div className="flex items-center gap-2 text-sm text-[var(--text-muted)]">
-              <Loader2 className="h-4 w-4 animate-spin" /> Mencari profil...
-            </div>
+            <SectionPlaceholder layout="cards" rows={3} label="Memuat profil talenta..." />
           )}
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             {(listRes?.data ?? []).map((alumni) => (

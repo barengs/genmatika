@@ -124,11 +124,13 @@ pub async fn logout(jar: CookieJar) -> (CookieJar, Json<ApiResponse<serde_json::
     let clear_access = Cookie::build((ACCESS_COOKIE_NAME, ""))
         .path("/")
         .http_only(true)
+        .same_site(SameSite::Lax)
         .max_age(Duration::seconds(0))
         .build();
     let clear_refresh = Cookie::build((REFRESH_COOKIE_NAME, ""))
         .path("/")
         .http_only(true)
+        .same_site(SameSite::Lax)
         .max_age(Duration::seconds(0))
         .build();
 

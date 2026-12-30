@@ -1,4 +1,7 @@
+use std::{io::Cursor, path::PathBuf};
+
 use chrono::{DateTime, Utc};
+use image::{ImageFormat, imageops::FilterType};
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement, Value};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -18,6 +21,24 @@ pub struct NewsCategoryDto {
     pub slug: String,
     pub description: String,
     pub article_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct NewsTagDto {
+    pub id: Uuid,
+    pub name: String,
+    pub slug: String,
+    pub article_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct UploadedImageDto {
+    pub url: String,
+    pub filename: String,
+    pub width: u32,
+    pub height: u32,
+    pub size_bytes: usize,
+    pub format: String,
 }
 
 #[derive(Debug, Deserialize, Validate, ToSchema)]
@@ -677,9 +698,10 @@ pub async fn create_article(
         }
     };
 
-    let excerpt = req.excerpt.unwrap_or_else(|| {
-        req.content.chars().take(180).collect::<String>()
-    });
+    let excerpt = req
+        .excerpt
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| strip_html_excerpt(&req.content, 180));
 
     db.execute_raw(Statement::from_sql_and_values(
         DbBackend::Postgres,
@@ -962,7 +984,7 @@ pub async fn update_article(
     let excerpt = req
         .excerpt
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| req.content.chars().take(180).collect::<String>());
+        .unwrap_or_else(|| strip_html_excerpt(&req.content, 180));
 
     db.execute_raw(Statement::from_sql_and_values(
         DbBackend::Postgres,
@@ -1161,4 +1183,301 @@ pub async fn delete_event(
         return Err(AppError::NotFound("Agenda kegiatan tidak ditemukan".to_string()));
     }
     Ok(())
+}
+
+pub async fn list_tags(db: &DatabaseConnection) -> AppResult<Vec<NewsTagDto>> {
+    let rows = db
+        .query_all_raw(Statement::from_string(
+            DbBackend::Postgres,
+            r#"
+            SELECT
+                t.id, t.name, t.slug,
+                (SELECT COUNT(*)::bigint FROM article_tags atg
+                 INNER JOIN articles a ON a.id = atg.article_id
+                 WHERE atg.tag_id = t.id AND a.deleted_at IS NULL) AS article_count
+            FROM tags t
+            ORDER BY article_count DESC, t.name ASC
+            LIMIT 100
+            "#
+            .to_string(),
+        ))
+        .await?;
+
+    let mut items = Vec::with_capacity(rows.len());
+    for row in rows {
+        items.push(NewsTagDto {
+            id: row.try_get("", "id")?,
+            name: row.try_get("", "name")?,
+            slug: row.try_get("", "slug")?,
+            article_count: row.try_get("", "article_count")?,
+        });
+    }
+    Ok(items)
+}
+
+pub async fn get_article_by_id(
+    db: &DatabaseConnection,
+    user: &AuthUser,
+    article_id: Uuid,
+) -> AppResult<ArticleDetailDto> {
+    require_any_role(user, &["super_admin", "admin", "content_editor"])?;
+    let row = db
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            r#"
+            SELECT
+                a.id, a.title, a.slug, a.excerpt, a.content, a.category_id,
+                a.thumbnail_url, a.video_embed_url, a.status, a.views_count,
+                a.published_at, a.created_at,
+                nc.name AS category_name, nc.slug AS category_slug,
+                u.full_name AS author_name
+            FROM articles a
+            LEFT JOIN news_categories nc ON nc.id = a.category_id
+            INNER JOIN users u ON u.id = a.author_id
+            WHERE a.id = $1 AND a.deleted_at IS NULL
+            "#,
+            [article_id.into()],
+        ))
+        .await?
+        .ok_or_else(|| AppError::NotFound("Artikel berita tidak ditemukan".to_string()))?;
+
+    let likes_count: i64 = db
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT COUNT(*)::bigint AS cnt FROM article_interactions WHERE article_id = $1 AND interaction_type = 'like'",
+            [article_id.into()],
+        ))
+        .await?
+        .map(|r| r.try_get("", "cnt").unwrap_or(0))
+        .unwrap_or(0);
+
+    let bookmarks_count: i64 = db
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT COUNT(*)::bigint AS cnt FROM article_interactions WHERE article_id = $1 AND interaction_type = 'bookmark'",
+            [article_id.into()],
+        ))
+        .await?
+        .map(|r| r.try_get("", "cnt").unwrap_or(0))
+        .unwrap_or(0);
+
+    let tag_rows = db
+        .query_all_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT t.name FROM article_tags atg INNER JOIN tags t ON t.id = atg.tag_id WHERE atg.article_id = $1 ORDER BY t.name ASC",
+            [article_id.into()],
+        ))
+        .await?;
+    let tags = tag_rows
+        .into_iter()
+        .filter_map(|r| r.try_get::<String>("", "name").ok())
+        .collect();
+
+    let comment_rows = db
+        .query_all_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            r#"
+            SELECT ac.id, ac.user_id, u.full_name AS user_name, ac.parent_id, ac.body, ac.status, ac.created_at
+            FROM article_comments ac
+            INNER JOIN users u ON u.id = ac.user_id
+            WHERE ac.article_id = $1
+            ORDER BY ac.created_at DESC
+            "#,
+            [article_id.into()],
+        ))
+        .await?;
+    let mut comments = Vec::with_capacity(comment_rows.len());
+    for cr in comment_rows {
+        comments.push(ArticleCommentDto {
+            id: cr.try_get("", "id")?,
+            user_id: cr.try_get("", "user_id")?,
+            user_name: cr.try_get("", "user_name")?,
+            parent_id: cr.try_get("", "parent_id")?,
+            body: cr.try_get("", "body")?,
+            status: cr.try_get("", "status")?,
+            created_at: cr.try_get("", "created_at")?,
+        });
+    }
+
+    Ok(ArticleDetailDto {
+        id: article_id,
+        title: row.try_get("", "title")?,
+        slug: row.try_get("", "slug")?,
+        excerpt: row.try_get("", "excerpt")?,
+        content: row.try_get("", "content")?,
+        category_id: row.try_get("", "category_id")?,
+        category_name: row.try_get("", "category_name")?,
+        category_slug: row.try_get("", "category_slug")?,
+        author_name: row.try_get("", "author_name")?,
+        thumbnail_url: row.try_get("", "thumbnail_url")?,
+        video_embed_url: row.try_get("", "video_embed_url")?,
+        status: row.try_get("", "status")?,
+        views_count: row.try_get("", "views_count")?,
+        likes_count,
+        bookmarks_count,
+        is_liked: false,
+        is_bookmarked: false,
+        tags,
+        comments,
+        published_at: row.try_get("", "published_at")?,
+        created_at: row.try_get("", "created_at")?,
+    })
+}
+
+fn strip_html_excerpt(html: &str, max_chars: usize) -> String {
+    let mut stripped = String::with_capacity(html.len());
+    let mut in_tag = false;
+    for ch in html.chars() {
+        match ch {
+            '<' => {
+                in_tag = true;
+                stripped.push(' ');
+            }
+            '>' => {
+                in_tag = false;
+            }
+            c if !in_tag => stripped.push(c),
+            _ => {}
+        }
+    }
+
+    let mut decoded = String::with_capacity(stripped.len());
+    let mut rest = stripped.as_str();
+    while let Some(pos) = rest.find('&') {
+        decoded.push_str(&rest[..pos]);
+        let after = &rest[pos..];
+        if let Some((entity, replacement)) = [
+            ("&nbsp;", " "),
+            ("&amp;", "&"),
+            ("&lt;", "<"),
+            ("&gt;", ">"),
+            ("&quot;", "\""),
+            ("&#39;", "'"),
+            ("&apos;", "'"),
+        ]
+        .into_iter()
+        .find(|(e, _)| {
+            after
+                .get(..e.len())
+                .map(|prefix| prefix.eq_ignore_ascii_case(e))
+                .unwrap_or(false)
+        }) {
+            decoded.push_str(replacement);
+            rest = &after[entity.len()..];
+        } else {
+            decoded.push('&');
+            rest = &after[1..];
+        }
+    }
+    decoded.push_str(rest);
+
+    let mut out = String::with_capacity(decoded.len().min(max_chars + 16));
+    let mut count = 0;
+    for word in decoded.split_whitespace() {
+        if count > 0 {
+            if count >= max_chars {
+                break;
+            }
+            out.push(' ');
+            count += 1;
+        }
+        for ch in word.chars() {
+            if count >= max_chars {
+                break;
+            }
+            out.push(ch);
+            count += 1;
+        }
+    }
+    out
+}
+
+fn news_upload_dir() -> PathBuf {
+    let base = std::env::var("GENMATIKA_UPLOAD_DIR").unwrap_or_else(|_| "uploads".to_string());
+    PathBuf::from(base).join("news")
+}
+
+/// Mengonversi gambar yang diunggah (PNG/JPEG/GIF/WebP) menjadi format WebP dan menyimpannya di disk.
+pub async fn save_thumbnail_as_webp(
+    user: &AuthUser,
+    raw_bytes: Vec<u8>,
+) -> AppResult<UploadedImageDto> {
+    require_any_role(user, &["super_admin", "admin", "content_editor", "exam_manager", "course_manager"])?;
+
+    const MAX_UPLOAD_BYTES: usize = 5 * 1024 * 1024;
+    if raw_bytes.is_empty() {
+        return Err(AppError::BadRequest("Berkas gambar tidak boleh kosong".to_string()));
+    }
+    if raw_bytes.len() > MAX_UPLOAD_BYTES {
+        return Err(AppError::BadRequest(
+            "Ukuran gambar maksimal 5 MB".to_string(),
+        ));
+    }
+
+    // Decode & encode ke WebP di blocking thread pool agar async runtime tetap responsif
+    let (webp_bytes, width, height) = tokio::task::spawn_blocking(move || -> AppResult<(Vec<u8>, u32, u32)> {
+        let mut img = image::load_from_memory(&raw_bytes).map_err(|_| {
+            AppError::BadRequest(
+                "Format berkas tidak dikenali. Unggah gambar JPG, PNG, GIF, atau WebP.".to_string(),
+            )
+        })?;
+
+        if img.width() > 1600 {
+            let target_h = ((img.height() as f64) * (1600.0 / img.width() as f64)).round().max(1.0) as u32;
+            img = img.resize(1600, target_h, FilterType::Lanczos3);
+        }
+
+        let (w, h) = (img.width(), img.height());
+        let mut buf = Cursor::new(Vec::new());
+        img.write_to(&mut buf, ImageFormat::WebP).map_err(|e| {
+            AppError::Internal(format!("Gagal mengonversi gambar ke WebP: {e}"))
+        })?;
+        Ok((buf.into_inner(), w, h))
+    })
+    .await
+    .map_err(|e| AppError::Internal(format!("Gagal memproses gambar: {e}")))??;
+
+    let dir = news_upload_dir();
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|e| AppError::Internal(format!("Gagal menyiapkan direktori unggahan: {e}")))?;
+
+    let filename = format!("thumb-{}.webp", Uuid::now_v7().simple());
+    let full_path = dir.join(&filename);
+    let size_bytes = webp_bytes.len();
+    tokio::fs::write(&full_path, &webp_bytes)
+        .await
+        .map_err(|e| AppError::Internal(format!("Gagal menyimpan berkas gambar: {e}")))?;
+
+    Ok(UploadedImageDto {
+        url: format!("/api/v1/uploads/news/{filename}"),
+        filename,
+        width,
+        height,
+        size_bytes,
+        format: "webp".to_string(),
+    })
+}
+
+pub async fn read_news_upload(filename: &str) -> AppResult<Vec<u8>> {
+    let valid = filename.ends_with(".webp")
+        && filename.len() <= 128
+        && filename
+            .strip_suffix(".webp")
+            .map(|stem| {
+                !stem.is_empty()
+                    && stem
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+            })
+            .unwrap_or(false);
+
+    if !valid {
+        return Err(AppError::NotFound("Gambar tidak ditemukan".to_string()));
+    }
+
+    let path = news_upload_dir().join(filename);
+    tokio::fs::read(&path)
+        .await
+        .map_err(|_| AppError::NotFound("Gambar tidak ditemukan".to_string()))
 }

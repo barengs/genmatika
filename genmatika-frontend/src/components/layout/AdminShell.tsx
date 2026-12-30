@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Badge } from "@/components/ui/badge";
 import { WorkspaceSwitcher } from "@/components/layout/WorkspaceSwitcher";
+import { PagePlaceholder } from "@/components/ui/page-placeholder";
 import { resolveMenuIcon } from "@/lib/menu-icons";
 import { resolveAvailableWorkspaces, resolveDefaultWorkspacePath } from "@/lib/workspace";
 import { cn, getInitials } from "@/lib/utils";
@@ -61,18 +62,20 @@ function AdminSidebarContent({
   }, [menusRes?.data]);
 
   return (
-    <div className="flex h-full flex-col bg-[#0B2857] text-slate-200">
-      <div className="flex h-16 items-center justify-between border-b border-white/10 px-4">
+    <div className="flex h-full flex-col bg-[var(--bg-sidebar)] text-[var(--text-primary)]">
+      <div className="flex h-16 items-center justify-between border-b border-[var(--border-subtle)] px-4">
         <Link href="/admin" onClick={onNavigate} className="flex items-center gap-2.5 overflow-hidden">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-white p-1">
-            <img src="/images/logo-genmatika.png" alt="Logo GENMATIKA" className="h-full w-full object-contain" />
-          </div>
+          <img
+            src="/images/logo-genmatika.png"
+            alt="Logo GENMATIKA"
+            className="h-8 w-8 shrink-0 object-contain"
+          />
           {!collapsed && (
             <div className="min-w-0">
-              <div className="font-[family-name:var(--font-poppins)] text-sm font-bold tracking-wide text-white">
-                GENMATIKA <span className="text-[#FF9418]">CMS</span>
+              <div className="font-[family-name:var(--font-poppins)] text-sm font-bold tracking-wide text-[var(--text-primary)]">
+                GENMATIKA <span className="text-[#1688D4]">CMS</span>
               </div>
-              <div className="truncate text-[10px] tracking-wider text-slate-300/80">
+              <div className="truncate text-[10px] tracking-wider text-[var(--text-muted)]">
                 Backoffice Pengelola Sistem
               </div>
             </div>
@@ -82,7 +85,7 @@ function AdminSidebarContent({
           <button
             type="button"
             onClick={onNavigate}
-            className="rounded p-1.5 text-slate-300 hover:bg-white/10 hover:text-white lg:hidden"
+            className="rounded p-1.5 text-[var(--text-secondary)] hover:bg-slate-100 hover:text-[var(--text-primary)] dark:hover:bg-slate-800 lg:hidden"
             aria-label="Tutup navigasi"
           >
             <X className="h-5 w-5" />
@@ -90,18 +93,18 @@ function AdminSidebarContent({
         )}
       </div>
 
-      <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4" aria-label="Navigasi Backoffice">
+      <nav className="flex-1 space-y-5 overflow-y-auto py-4" aria-label="Navigasi Backoffice">
         {isLoading && navGroups.length === 0 ? (
-          <div className="space-y-2 px-1">
+          <div className="space-y-2 px-4">
             {Array.from({ length: 7 }).map((_, i) => (
-              <div key={i} className="h-9 animate-pulse rounded bg-white/10" />
+              <div key={i} className="h-9 animate-pulse rounded bg-slate-200 dark:bg-slate-800" />
             ))}
           </div>
         ) : (
           navGroups.map((group) => (
             <div key={group.title}>
               {!collapsed && (
-                <div className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-widest text-slate-400">
+                <div className="mb-2 px-4 text-[10px] font-semibold uppercase tracking-widest text-[var(--text-muted)]">
                   {group.title}
                 </div>
               )}
@@ -115,11 +118,11 @@ function AdminSidebarContent({
                       : pathname === item.href || pathname.startsWith(`${item.href}/`));
 
                   const classes = cn(
-                    "group flex items-center gap-3 rounded px-3 py-2 text-sm font-medium transition-colors",
+                    "group flex w-full items-center gap-3 rounded-none px-4 py-2.5 text-sm font-medium transition-colors",
                     active
-                      ? "bg-[#1688D4] text-white"
-                      : "text-slate-300 hover:bg-white/10 hover:text-white",
-                    collapsed && "justify-center px-2",
+                      ? "bg-[#0B2857] text-white dark:bg-[#1688D4]"
+                      : "text-[var(--text-secondary)] hover:bg-slate-100 hover:text-[var(--text-primary)] dark:hover:bg-slate-800",
+                    collapsed && "justify-center px-0",
                   );
 
                   if (item.is_external) {
@@ -169,8 +172,8 @@ function AdminSidebarContent({
       </nav>
 
       {!collapsed && (
-        <div className="border-t border-white/10 p-3">
-          <div className="rounded border border-white/15 bg-white/5 px-3 py-2 text-center text-[11px] font-medium text-slate-200">
+        <div className="border-t border-[var(--border-subtle)] p-3">
+          <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-2 text-center text-[11px] font-medium text-[var(--text-muted)]">
             Console Pengelola Sistem
           </div>
         </div>
@@ -192,6 +195,11 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const { data: menusRes } = useGetMyMenusQuery(undefined, { skip: !user });
   const [logoutMutation] = useLogoutMutation();
 
+  const canAccessAdmin =
+    hydrated && isAuthenticated && user
+      ? resolveAvailableWorkspaces(user.roles, menusRes?.data).includes("admin")
+      : false;
+
   useEffect(() => {
     if (hydrated && !isAuthenticated) {
       router.replace("/login");
@@ -200,11 +208,10 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!hydrated || !isAuthenticated || !user) return;
-    const available = resolveAvailableWorkspaces(user.roles, menusRes?.data);
-    if (!available.includes("admin")) {
+    if (!canAccessAdmin) {
       router.replace(resolveDefaultWorkspacePath(user.roles, menusRes?.data));
     }
-  }, [hydrated, isAuthenticated, user, menusRes?.data, router]);
+  }, [hydrated, isAuthenticated, user, canAccessAdmin, menusRes?.data, router]);
 
   const handleLogout = async () => {
     try {
@@ -222,7 +229,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     <div className="flex min-h-screen bg-[var(--bg-page)]">
       <aside
         className={cn(
-          "hidden shrink-0 border-r border-white/10 transition-all duration-200 lg:block",
+          "hidden shrink-0 border-r border-[var(--border-subtle)] transition-all duration-200 lg:block",
           collapsed ? "w-[72px]" : "w-[256px]",
         )}
       >
@@ -237,7 +244,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             className="fixed inset-0 bg-slate-950/60"
             onClick={() => dispatch(setMobileDrawerOpen(false))}
           />
-          <aside className="relative z-10 h-full w-[260px]">
+          <aside className="relative z-10 h-full w-[260px] border-r border-[var(--border-subtle)] shadow-xl">
             <AdminSidebarContent
               collapsed={false}
               onNavigate={() => dispatch(setMobileDrawerOpen(false))}
@@ -366,7 +373,17 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[1480px] flex-1 p-4 sm:p-6">{children}</main>
+        <main className="mx-auto w-full max-w-[1480px] flex-1 p-4 sm:p-6">
+          {!hydrated ? (
+            <PagePlaceholder variant="dashboard" title="Memverifikasi sesi pengguna..." />
+          ) : !isAuthenticated ? (
+            <PagePlaceholder variant="dashboard" title="Mengalihkan ke halaman masuk..." />
+          ) : !canAccessAdmin ? (
+            <PagePlaceholder variant="dashboard" title="Mengalihkan ke workspace Anda..." />
+          ) : (
+            children
+          )}
+        </main>
 
         <footer className="border-t border-[var(--border-subtle)] bg-[var(--bg-card)] px-6 py-3 text-xs text-[var(--text-muted)]">
           <div className="mx-auto flex max-w-[1480px] flex-col items-center justify-between gap-2 sm:flex-row">

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Loader2, ShieldCheck, UserCog } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -27,6 +28,7 @@ import { notify } from "@/lib/notify";
 import { getApiErrorMessage } from "@/lib/api-error";
 
 export default function UsersPage() {
+  const pathname = usePathname();
   const currentUser = useAppSelector((s) => s.auth.user);
   const isSuperAdmin = Boolean(currentUser?.roles?.includes("super_admin"));
 
@@ -186,10 +188,11 @@ export default function UsersPage() {
       <PageHeader
         title="Pengguna & Multi-Role RBAC"
         subtitle="Kelola peran pengguna dan cakupan izin granular dengan kepatuhan UU PDP."
-        breadcrumbs={[
-          { label: "GENMATIKA", href: "/dashboard" },
-          { label: "Pengguna & RBAC" },
-        ]}
+        breadcrumbs={
+          pathname.startsWith("/admin")
+            ? [{ label: "Backoffice", href: "/admin" }, { label: "Pengguna & RBAC" }]
+            : [{ label: "GENMATIKA", href: "/dashboard" }, { label: "Pengguna & RBAC" }]
+        }
         actions={
           (isSuperAdmin || currentUser?.roles?.includes("admin")) && (
             <Button variant="default" size="sm" asChild>

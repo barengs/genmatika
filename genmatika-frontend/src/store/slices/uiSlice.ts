@@ -9,6 +9,8 @@ export interface UiState {
   theme: ThemeMode;
   trendRange: TrendRange;
   globalSearch: string;
+  pendingSubmitLabel: string | null;
+  activeSchoolId: string | null;
 }
 
 const initialState: UiState = {
@@ -17,6 +19,8 @@ const initialState: UiState = {
   theme: "light",
   trendRange: "1Y",
   globalSearch: "",
+  pendingSubmitLabel: null,
+  activeSchoolId: null,
 };
 
 export const uiSlice = createSlice({
@@ -44,6 +48,12 @@ export const uiSlice = createSlice({
     setGlobalSearch(state, action: PayloadAction<string>) {
       state.globalSearch = action.payload;
     },
+    setPendingSubmitLabel(state, action: PayloadAction<string | null>) {
+      state.pendingSubmitLabel = action.payload;
+    },
+    setActiveSchoolId(state, action: PayloadAction<string | null>) {
+      state.activeSchoolId = action.payload;
+    },
   },
 });
 
@@ -55,5 +65,7 @@ export const {
   setTheme,
   setTrendRange,
   setGlobalSearch,
+  setPendingSubmitLabel,
+  setActiveSchoolId,
 } = uiSlice.actions;
 export default uiSlice.reducer;

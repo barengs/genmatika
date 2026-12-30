@@ -15,6 +15,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { pickActiveSchool } from "@/components/schools/SchoolClassesAndStudentsView";
 import { useAppSelector } from "@/store";
 import {
   useGetSchoolClassesQuery,
@@ -25,8 +26,9 @@ import { notify } from "@/lib/notify";
 
 export default function SchoolDashboardPage() {
   const user = useAppSelector((s) => s.auth.user);
-  const { data: schoolsRes, isLoading: loadingSchools } = useGetSchoolsQuery({ per_page: 10 });
-  const school = schoolsRes?.data?.[0];
+  const activeSchoolId = useAppSelector((s) => s.ui.activeSchoolId);
+  const { data: schoolsRes, isLoading: loadingSchools } = useGetSchoolsQuery({ per_page: 50 });
+  const school = pickActiveSchool(schoolsRes?.data ?? [], activeSchoolId);
 
   const { data: classesRes, isLoading: loadingClasses } = useGetSchoolClassesQuery(
     school?.id ?? "",
@@ -60,7 +62,7 @@ export default function SchoolDashboardPage() {
         actions={
           school && (
             <Button variant="cta" size="sm" asChild>
-              <Link href={`/school/schools/${school.id}`}>
+              <Link href="/school/schools">
                 Kelola Kelas & Impor CSV
                 <ArrowRight className="h-3.5 w-3.5" />
               </Link>
@@ -134,7 +136,7 @@ export default function SchoolDashboardPage() {
           {
             title: "Kelas & Impor Siswa",
             desc: "Buat kelas baru, bagikan kode gabung, atau impor siswa CSV",
-            href: school ? `/school/schools/${school.id}` : "/school/schools",
+            href: "/school/schools",
             icon: Building2,
           },
           {

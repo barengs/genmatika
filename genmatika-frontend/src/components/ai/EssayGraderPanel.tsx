@@ -5,6 +5,7 @@ import { ClipboardCheck, FileText, Loader2, Save, Sparkles, Star } from "lucide-
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { SectionPlaceholder } from "@/components/ui/page-placeholder";
 import { Input } from "@/components/ui/input";
 import {
   useCreateEssayDraftMutation,
@@ -27,7 +28,10 @@ export function EssayGraderPanel() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const { data: draftsRes } = useGetEssayDraftsQuery({ status, limit: 30 });
+  const { data: draftsRes, isLoading: draftsLoading } = useGetEssayDraftsQuery({
+    status,
+    limit: 30,
+  });
   const [createDraft, { isLoading: creating }] = useCreateEssayDraftMutation();
   const [reviewDraft, { isLoading: reviewing }] = useReviewEssayDraftMutation();
   const drafts = draftsRes?.data ?? [];
@@ -142,8 +146,12 @@ export function EssayGraderPanel() {
           </select>
         </CardHeader>
         <CardContent className="space-y-3">
-          {drafts.length === 0 && <p className="text-sm text-[var(--text-muted)]">Belum ada draf penilaian.</p>}
-          {drafts.map((draft) => (
+          {draftsLoading ? (
+            <SectionPlaceholder layout="list" rows={3} label="Memuat draf penilaian esai..." />
+          ) : drafts.length === 0 ? (
+            <p className="text-sm text-[var(--text-muted)]">Belum ada draf penilaian.</p>
+          ) : null}
+          {!draftsLoading && drafts.map((draft) => (
             <div key={draft.id} className="rounded border border-[var(--border-subtle)] p-4">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>

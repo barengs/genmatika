@@ -17,6 +17,9 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { PublicHeader } from "@/components/landing/PublicHeader";
+import { PublicFooter } from "@/components/landing/PublicFooter";
+import { LatestNewsSection } from "@/components/landing/LatestNewsSection";
 
 const FEATURES = [
   {
@@ -97,51 +100,7 @@ const FAQS = [
 export default function LandingPage() {
   return (
     <div className="min-h-screen bg-white text-[#0B2857]">
-      {/* Navbar (Velzon Landing Pattern) */}
-      <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
-        <div className="mx-auto flex h-18 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-          <Link href="/" className="flex items-center gap-3">
-            <img
-              src="/images/logo-genmatika.png"
-              alt="Logo GENMATIKA"
-              className="h-10 w-10 object-contain"
-            />
-            <div>
-              <span className="font-[family-name:var(--font-poppins)] text-lg font-extrabold tracking-tight text-[#0B2857]">
-                GEN<span className="text-[#1688D4]">M</span>
-                <span className="text-[#FF9418]">A</span>TIKA
-              </span>
-              <span className="block text-[10px] font-medium text-slate-500">
-                Generasi Terampil AI & TIK
-              </span>
-            </div>
-          </Link>
-
-          <nav className="hidden items-center gap-7 text-sm font-medium text-slate-600 md:flex">
-            <a href="#fitur" className="hover:text-[#1688D4]">
-              Fitur
-            </a>
-            <a href="#showcase" className="hover:text-[#1688D4]">
-              Arsitektur
-            </a>
-            <a href="#alur" className="hover:text-[#1688D4]">
-              Alur Belajar
-            </a>
-            <a href="#faq" className="hover:text-[#1688D4]">
-              FAQ
-            </a>
-          </nav>
-
-          <div className="flex items-center gap-2.5">
-            <Button variant="ghost" size="sm" asChild>
-              <Link href="/login">Masuk</Link>
-            </Button>
-            <Button variant="cta" size="sm" asChild>
-              <Link href="/register">Daftar Gratis</Link>
-            </Button>
-          </div>
-        </div>
-      </header>
+      <PublicHeader forceLight />
 
       {/* Hero Section */}
       <section className="border-b border-slate-200 bg-[#F4F7FA] pt-16 pb-20 sm:pt-24">
@@ -379,6 +338,8 @@ API Spec  : OpenAPI 3.1 (/swagger-ui)`}
         </div>
       </section>
 
+      <LatestNewsSection />
+
       {/* Navy CTA Banner */}
       <section className="bg-[#0B2857] py-14 text-white">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-6 px-4 text-center sm:px-6 lg:flex-row lg:px-8 lg:text-left">
@@ -492,42 +453,7 @@ API Spec  : OpenAPI 3.1 (/swagger-ui)`}
         </div>
       </section>
 
-      {/* Footer */}
-      <footer className="bg-[#0B2857] py-12 text-slate-300">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-6 px-4 sm:px-6 md:flex-row lg:px-8">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded bg-white p-1">
-              <img
-                src="/images/logo-genmatika.png"
-                alt="Logo GENMATIKA"
-                className="h-full w-full object-contain"
-              />
-            </div>
-            <div>
-              <div className="font-[family-name:var(--font-poppins)] text-base font-bold text-white">
-                GENMATIKA
-              </div>
-              <div className="text-xs text-slate-400">
-                Generasi Terampil AI & TIK — Cakap Digital, Cerdas Ber-AI
-              </div>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-5 text-xs">
-            <Link href="/login" className="hover:text-white">
-              Masuk
-            </Link>
-            <Link href="/register" className="hover:text-white">
-              Daftar
-            </Link>
-            <Link href="/dashboard" className="hover:text-white">
-              Dashboard
-            </Link>
-            <a href="/swagger-ui/" target="_blank" rel="noreferrer" className="hover:text-white">
-              API Docs
-            </a>
-          </div>
-        </div>
-      </footer>
+      <PublicFooter />
     </div>
   );
 }

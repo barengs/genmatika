@@ -177,6 +177,99 @@ async fn test_three_workspaces_and_news_cms_crud() {
     assert_eq!(art_upd["data"]["slug"], updated_slug);
     assert_eq!(art_upd["data"]["status"], "published");
 
+    // 3b. Cek GET artikel by ID & daftar tags
+    let (sget, art_by_id) = call(
+        &router,
+        "GET",
+        &format!("/api/v1/news/articles/{art_id}"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(sget, StatusCode::OK, "get article by id: {art_by_id}");
+    assert_eq!(art_by_id["data"]["slug"], updated_slug);
+
+    let (stags, tags_res) = call(&router, "GET", "/api/v1/news/tags", None, None).await;
+    assert_eq!(stags, StatusCode::OK, "list tags: {tags_res}");
+    assert!(tags_res["data"].as_array().unwrap().iter().any(|t| t["name"] == "CMS"));
+
+    // 3c. Upload thumbnail PNG -> backend konversi & simpan sebagai WebP -> layani sebagai image/webp
+    let mut png_bytes = Vec::new();
+    {
+        use image::{ImageFormat, RgbImage};
+        let img = RgbImage::from_pixel(16, 16, image::Rgb([11, 40, 87]));
+        let mut cursor = std::io::Cursor::new(&mut png_bytes);
+        img.write_to(&mut cursor, ImageFormat::Png).unwrap();
+    }
+    let boundary = "----genmatika-test-boundary";
+    let mut mp_body = Vec::new();
+    mp_body.extend_from_slice(
+        format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"sample.png\"\r\nContent-Type: image/png\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    mp_body.extend_from_slice(&png_bytes);
+    mp_body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+
+    let upload_req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/news/upload-thumbnail")
+        .header(header::AUTHORIZATION, format!("Bearer {admin}"))
+        .header(
+            header::CONTENT_TYPE,
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(Body::from(mp_body))
+        .unwrap();
+    let upload_res = router.clone().oneshot(upload_req).await.unwrap();
+    assert_eq!(upload_res.status(), StatusCode::CREATED);
+    let upload_bytes = BodyExt::collect(upload_res.into_body()).await.unwrap().to_bytes();
+    let upload_json: Value = serde_json::from_slice(&upload_bytes).unwrap();
+    assert_eq!(upload_json["data"]["format"], "webp");
+    let thumb_url = upload_json["data"]["url"].as_str().unwrap().to_string();
+    let thumb_filename = upload_json["data"]["filename"].as_str().unwrap().to_string();
+    assert!(thumb_url.ends_with(".webp"));
+
+    let serve_req = Request::builder()
+        .method("GET")
+        .uri(&thumb_url)
+        .body(Body::empty())
+        .unwrap();
+    let serve_res = router.clone().oneshot(serve_req).await.unwrap();
+    assert_eq!(serve_res.status(), StatusCode::OK);
+    assert_eq!(
+        serve_res.headers().get(header::CONTENT_TYPE).unwrap(),
+        "image/webp"
+    );
+    let served_bytes = BodyExt::collect(serve_res.into_body()).await.unwrap().to_bytes();
+    assert!(served_bytes.starts_with(b"RIFF"), "output must be valid WebP RIFF header");
+
+    // 3d. Update dengan konten HTML + entity dan excerpt kosong + thumbnail WebP
+    let (suh, art_html_upd) = call(
+        &router,
+        "PUT",
+        &format!("/api/v1/news/articles/{art_id}"),
+        Some(&admin),
+        Some(json!({
+            "title": "Panduan Resmi CMS Berita GENMATIKA",
+            "slug": updated_slug,
+            "category_id": cat_id,
+            "excerpt": "",
+            "content": "<h2>Panduan&nbsp;CMS</h2><p>Belajar AI &amp; TIK melalui editor berita modern GENMATIKA.</p>",
+            "thumbnail_url": thumb_url,
+            "status": "published",
+            "tags": ["CMS", "Publikasi"]
+        })),
+    )
+    .await;
+    assert_eq!(suh, StatusCode::OK, "update article with html: {art_html_upd}");
+    let excerpt_out = art_html_upd["data"]["excerpt"].as_str().unwrap();
+    assert!(!excerpt_out.contains('<') && !excerpt_out.contains('>'), "excerpt must strip HTML tags: {excerpt_out}");
+    assert!(excerpt_out.contains("Panduan CMS"), "excerpt must decode &nbsp;: {excerpt_out}");
+    assert!(excerpt_out.contains("AI & TIK"), "excerpt must decode &amp;: {excerpt_out}");
+    assert_eq!(art_html_upd["data"]["thumbnail_url"], thumb_url);
+
     // Komentar oleh siswa lalu moderasi oleh admin
     let (sk, kom) = call(
         &router,
@@ -200,11 +293,17 @@ async fn test_three_workspaces_and_news_cms_crud() {
     assert_eq!(sm, StatusCode::OK, "moderate: {moderated}");
     assert_eq!(moderated["data"]["status"], "hidden");
 
-    // Cleanup komentar, artikel, dan kategori
+    // Cleanup komentar, artikel, kategori, dan file thumbnail WebP pengujian
     let (sd1, _) = call(&router, "DELETE", &format!("/api/v1/news/comments/{comment_id}"), Some(&admin), None).await;
     assert_eq!(sd1, StatusCode::OK);
     let (sd2, _) = call(&router, "DELETE", &format!("/api/v1/news/articles/{art_id}"), Some(&admin), None).await;
     assert_eq!(sd2, StatusCode::OK);
     let (sd3, _) = call(&router, "DELETE", &format!("/api/v1/news/categories/{cat_id}"), Some(&admin), None).await;
     assert_eq!(sd3, StatusCode::OK);
+    let upload_path = std::path::PathBuf::from(
+        std::env::var("GENMATIKA_UPLOAD_DIR").unwrap_or_else(|_| "uploads".to_string()),
+    )
+    .join("news")
+    .join(&thumb_filename);
+    let _ = std::fs::remove_file(&upload_path);
 }

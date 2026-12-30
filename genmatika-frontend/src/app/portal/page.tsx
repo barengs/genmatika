@@ -14,6 +14,8 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { SectionPlaceholder } from "@/components/ui/page-placeholder";
 import { useAppSelector } from "@/store";
 import {
   useGetCoursesQuery,
@@ -24,9 +26,12 @@ import { formatShortDate } from "@/lib/utils";
 
 export default function PortalHomePage() {
   const user = useAppSelector((s) => s.auth.user);
-  const { data: quoteRes } = useGetDailyQuoteQuery();
-  const { data: coursesRes } = useGetCoursesQuery({ per_page: 4 });
-  const { data: newsRes } = useGetNewsQuery({ per_page: 4, status: "published" });
+  const { data: quoteRes, isLoading: quoteLoading } = useGetDailyQuoteQuery();
+  const { data: coursesRes, isLoading: coursesLoading } = useGetCoursesQuery({ per_page: 4 });
+  const { data: newsRes, isLoading: newsLoading } = useGetNewsQuery({
+    per_page: 4,
+    status: "published",
+  });
 
   const quote = quoteRes?.data;
   const courses = coursesRes?.data ?? [];
@@ -66,7 +71,11 @@ export default function PortalHomePage() {
             </Button>
           </div>
         </div>
-        {quote?.quote && (
+        {quoteLoading ? (
+          <div className="mt-4 border-t border-white/15 pt-3">
+            <Skeleton className="h-4 w-3/4 bg-white/20" />
+          </div>
+        ) : quote?.quote ? (
           <div className="mt-4 border-t border-white/15 pt-3 text-xs text-slate-200">
             <span className="font-semibold text-[#FF9418]">Kutipan Hari Ini:</span> “{quote.quote.content}”
             {quote.quote.author_name && (
@@ -75,7 +84,7 @@ export default function PortalHomePage() {
               </>
             )}
           </div>
-        )}
+        ) : null}
       </div>
 
       {/* 4 Pintasan Utama Peserta */}
@@ -120,7 +129,9 @@ export default function PortalHomePage() {
             </Button>
           </CardHeader>
           <CardContent className="space-y-3">
-            {courses.length === 0 ? (
+            {coursesLoading ? (
+              <SectionPlaceholder layout="list" rows={4} label="Memuat daftar kursus..." />
+            ) : courses.length === 0 ? (
               <p className="py-6 text-center text-xs text-[var(--text-muted)]">
                 Belum ada kursus yang tersedia.
               </p>
@@ -165,7 +176,9 @@ export default function PortalHomePage() {
             </Button>
           </CardHeader>
           <CardContent className="space-y-3">
-            {articles.length === 0 ? (
+            {newsLoading ? (
+              <SectionPlaceholder layout="list" rows={4} label="Memuat berita terbaru..." />
+            ) : articles.length === 0 ? (
               <p className="py-6 text-center text-xs text-[var(--text-muted)]">
                 Belum ada berita terbaru.
               </p>
@@ -173,7 +186,7 @@ export default function PortalHomePage() {
               articles.map((art) => (
                 <Link
                   key={art.id}
-                  href={`/news/${art.slug}`}
+                  href={`/portal/news/${art.slug}`}
                   className="block rounded border border-[var(--border-subtle)] p-3 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/40"
                 >
                   <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">

@@ -66,6 +66,7 @@ interface DataTableProps<TData> {
   toolbarExtra?: React.ReactNode;
   emptyTitle?: string;
   emptyDescription?: string;
+  onRowClick?: (row: TData) => void;
 }
 
 export function DataTable<TData>({
@@ -93,6 +94,7 @@ export function DataTable<TData>({
   toolbarExtra,
   emptyTitle = "Belum ada data",
   emptyDescription = "Coba ubah filter pencarian atau tambahkan data baru.",
+  onRowClick,
 }: DataTableProps<TData>) {
   const [localSearch, setLocalSearch] = useState(searchValue);
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
@@ -323,8 +325,38 @@ export function DataTable<TData>({
                 table.getRowModel().rows.map((row) => (
                   <tr
                     key={row.id}
+                    onClick={
+                      onRowClick
+                        ? (e) => {
+                            const target = e.target as HTMLElement | null;
+                            if (
+                              target?.closest(
+                                "a, button, input, select, textarea, label, [role='button'], [data-row-click-ignore='true']",
+                              )
+                            ) {
+                              return;
+                            }
+                            onRowClick(row.original);
+                          }
+                        : undefined
+                    }
+                    onKeyDown={
+                      onRowClick
+                        ? (e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              const target = e.target as HTMLElement | null;
+                              if (target?.tagName === "TR") {
+                                e.preventDefault();
+                                onRowClick(row.original);
+                              }
+                            }
+                          }
+                        : undefined
+                    }
+                    tabIndex={onRowClick ? 0 : undefined}
                     className={cn(
                       "transition-colors hover:bg-slate-50/80 dark:hover:bg-slate-800/40",
+                      onRowClick && "cursor-pointer focus:outline-none focus:bg-slate-100/80 dark:focus:bg-slate-800/60",
                       row.getIsSelected() && "bg-[#1688D4]/5",
                     )}
                   >

@@ -19,7 +19,7 @@ import {
   useLogoutMutation,
 } from "@/store/api/baseApi";
 import { clearCredentials } from "@/store/slices/authSlice";
-import { setMobileDrawerOpen, toggleTheme } from "@/store/slices/uiSlice";
+import { setActiveSchoolId, setMobileDrawerOpen, toggleTheme } from "@/store/slices/uiSlice";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -29,6 +29,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Badge } from "@/components/ui/badge";
 import { WorkspaceSwitcher } from "@/components/layout/WorkspaceSwitcher";
+import { PagePlaceholder } from "@/components/ui/page-placeholder";
+import { pickActiveSchool } from "@/components/schools/SchoolClassesAndStudentsView";
 import { resolveMenuIcon } from "@/lib/menu-icons";
 import { resolveAvailableWorkspaces, resolveDefaultWorkspacePath } from "@/lib/workspace";
 import { cn, getInitials } from "@/lib/utils";
@@ -36,11 +38,14 @@ import { notify } from "@/lib/notify";
 
 function SchoolSidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
+  const dispatch = useAppDispatch();
   const user = useAppSelector((s) => s.auth.user);
+  const activeSchoolId = useAppSelector((s) => s.ui.activeSchoolId);
   const { data: menusRes, isLoading } = useGetMyMenusQuery(undefined, { skip: !user });
-  const { data: schoolsRes } = useGetSchoolsQuery({ per_page: 5 }, { skip: !user });
+  const { data: schoolsRes } = useGetSchoolsQuery({ per_page: 50 }, { skip: !user });
 
-  const primarySchool = schoolsRes?.data?.[0];
+  const schools = schoolsRes?.data ?? [];
+  const primarySchool = pickActiveSchool(schools, activeSchoolId);
 
   const navGroups = useMemo(() => {
     const schoolMenus = (menusRes?.data ?? []).filter((m) => m.workspace === "school");
@@ -55,7 +60,7 @@ function SchoolSidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   }, [menusRes?.data]);
 
   return (
-    <div className="flex h-full flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-primary)]">
+    <div className="flex h-full flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-sidebar)] text-[var(--text-primary)]">
       <div className="flex h-16 items-center justify-between border-b border-[var(--border-subtle)] px-4">
         <Link href="/school" onClick={onNavigate} className="flex items-center gap-2.5 overflow-hidden">
           <img src="/images/logo-genmatika.png" alt="Logo GENMATIKA" className="h-8 w-8 object-contain" />
@@ -86,9 +91,24 @@ function SchoolSidebarContent({ onNavigate }: { onNavigate?: () => void }) {
           <Building2 className="h-3.5 w-3.5 text-[#159B79]" />
           Lingkup Sekolah Aktif
         </div>
-        <div className="mt-1 truncate text-xs font-bold text-[var(--text-primary)]">
-          {primarySchool?.name || "Sekolah Mitra GENMATIKA"}
-        </div>
+        {schools.length > 1 ? (
+          <select
+            value={primarySchool?.id ?? ""}
+            onChange={(e) => dispatch(setActiveSchoolId(e.target.value))}
+            aria-label="Pilih lingkup sekolah aktif"
+            className="mt-1.5 h-8 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 text-xs font-bold text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[#159B79]"
+          >
+            {schools.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <div className="mt-1 truncate text-xs font-bold text-[var(--text-primary)]">
+            {primarySchool?.name || "Sekolah Mitra GENMATIKA"}
+          </div>
+        )}
         {primarySchool && (
           <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
             NPSN {primarySchool.npsn} · {primarySchool.city}
@@ -96,9 +116,9 @@ function SchoolSidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         )}
       </div>
 
-      <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4" aria-label="Navigasi Sekolah">
+      <nav className="flex-1 space-y-5 overflow-y-auto py-4" aria-label="Navigasi Sekolah">
         {isLoading && navGroups.length === 0 ? (
-          <div className="space-y-2 px-1">
+          <div className="space-y-2 px-4">
             {Array.from({ length: 6 }).map((_, i) => (
               <div key={i} className="h-9 animate-pulse rounded bg-slate-200 dark:bg-slate-800" />
             ))}
@@ -106,7 +126,7 @@ function SchoolSidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         ) : (
           navGroups.map((group) => (
             <div key={group.title}>
-              <div className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-widest text-[var(--text-muted)]">
+              <div className="mb-2 px-4 text-[10px] font-semibold uppercase tracking-widest text-[var(--text-muted)]">
                 {group.title}
               </div>
               <ul className="space-y-1">
@@ -122,9 +142,9 @@ function SchoolSidebarContent({ onNavigate }: { onNavigate?: () => void }) {
                         href={item.href}
                         onClick={onNavigate}
                         className={cn(
-                          "flex items-center gap-2.5 rounded px-3 py-2 text-sm font-medium transition-colors",
+                          "flex w-full items-center gap-2.5 rounded-none px-4 py-2.5 text-sm font-medium transition-colors",
                           active
-                            ? "bg-[#0B2857] text-white"
+                            ? "bg-[#0B2857] text-white dark:bg-[#1688D4]"
                             : "text-[var(--text-secondary)] hover:bg-slate-100 hover:text-[var(--text-primary)] dark:hover:bg-slate-800",
                         )}
                       >
@@ -157,6 +177,11 @@ export function SchoolShell({ children }: { children: React.ReactNode }) {
   const { data: menusRes } = useGetMyMenusQuery(undefined, { skip: !user });
   const [logoutMutation] = useLogoutMutation();
 
+  const canAccessSchool =
+    hydrated && isAuthenticated && user
+      ? resolveAvailableWorkspaces(user.roles, menusRes?.data).includes("school")
+      : false;
+
   useEffect(() => {
     if (hydrated && !isAuthenticated) {
       router.replace("/login");
@@ -165,11 +190,10 @@ export function SchoolShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!hydrated || !isAuthenticated || !user) return;
-    const available = resolveAvailableWorkspaces(user.roles, menusRes?.data);
-    if (!available.includes("school")) {
+    if (!canAccessSchool) {
       router.replace(resolveDefaultWorkspacePath(user.roles, menusRes?.data));
     }
-  }, [hydrated, isAuthenticated, user, menusRes?.data, router]);
+  }, [hydrated, isAuthenticated, user, canAccessSchool, menusRes?.data, router]);
 
   const handleLogout = async () => {
     try {
@@ -270,7 +294,17 @@ export function SchoolShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[1400px] flex-1 p-4 sm:p-6">{children}</main>
+        <main className="mx-auto w-full max-w-[1400px] flex-1 p-4 sm:p-6">
+          {!hydrated ? (
+            <PagePlaceholder variant="dashboard" title="Memverifikasi sesi pengguna..." />
+          ) : !isAuthenticated ? (
+            <PagePlaceholder variant="dashboard" title="Mengalihkan ke halaman masuk..." />
+          ) : !canAccessSchool ? (
+            <PagePlaceholder variant="dashboard" title="Mengalihkan ke workspace Anda..." />
+          ) : (
+            children
+          )}
+        </main>
 
         <footer className="border-t border-[var(--border-subtle)] bg-[var(--bg-card)] px-6 py-3 text-xs text-[var(--text-muted)]">
           <div className="mx-auto flex max-w-[1400px] flex-col items-center justify-between gap-2 sm:flex-row">

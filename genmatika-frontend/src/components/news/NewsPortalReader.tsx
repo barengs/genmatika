@@ -1,14 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
 import {
   ArrowRight,
   Calendar,
   Eye,
   Heart,
   MessageSquare,
+  RefreshCw,
   Search,
+  Tag,
+  X,
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -21,18 +25,36 @@ import {
   useGetNewsQuery,
 } from "@/store/api/baseApi";
 import { formatShortDate } from "@/lib/utils";
+import { stripHtmlText } from "@/lib/html-content";
 
-export function NewsPortalReader() {
-  const [search, setSearch] = useState("");
-  const [category, setCategory] = useState("all");
+function NewsPortalReaderInner() {
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const detailBasePath = pathname.startsWith("/portal") ? "/portal/news" : "/news";
+
+  const paramSearch = searchParams.get("search") || "";
+  const paramCategory = searchParams.get("category") || "all";
+  const paramTag = searchParams.get("tag") || "";
+
+  const [search, setSearch] = useState(paramSearch);
+  const [category, setCategory] = useState(paramCategory);
+  const [tag, setTag] = useState(paramTag);
   const [page, setPage] = useState(1);
 
+  useEffect(() => {
+    setSearch(paramSearch);
+    setCategory(paramCategory);
+    setTag(paramTag);
+    setPage(1);
+  }, [paramSearch, paramCategory, paramTag]);
+
   const { data: categoriesRes } = useGetNewsCategoriesQuery();
-  const { data: newsRes, isLoading } = useGetNewsQuery({
+  const { data: newsRes, isLoading, isError, refetch } = useGetNewsQuery({
     page,
     per_page: 9,
     search,
     category,
+    tag: tag || undefined,
     status: "published",
     sort_by: "published_at",
     sort_dir: "desc",
@@ -70,7 +92,7 @@ export function NewsPortalReader() {
       </div>
 
       {/* Filter Kategori */}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={() => {
@@ -102,6 +124,24 @@ export function NewsPortalReader() {
             {cat.name}
           </button>
         ))}
+
+        {tag && (
+          <Badge variant="info" className="gap-1.5 px-2.5 py-1 text-xs">
+            <Tag className="h-3 w-3" />
+            Tag: #{tag}
+            <button
+              type="button"
+              onClick={() => {
+                setTag("");
+                setPage(1);
+              }}
+              aria-label={`Hapus filter tag ${tag}`}
+              className="ml-0.5 cursor-pointer rounded-sm hover:opacity-75"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </Badge>
+        )}
       </div>
 
       <div className="grid gap-6 lg:grid-cols-12">
@@ -117,6 +157,27 @@ export function NewsPortalReader() {
                 </Card>
               ))}
             </div>
+          ) : isError ? (
+            <Card>
+              <CardContent className="py-12 text-center">
+                <p className="text-sm font-semibold text-[var(--text-primary)]">
+                  Gagal memuat daftar berita.
+                </p>
+                <p className="mt-1 text-xs text-[var(--text-muted)]">
+                  Terjadi kendala saat menghubungi server. Silakan coba muat ulang.
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="mt-4"
+                  onClick={() => refetch()}
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Muat Ulang
+                </Button>
+              </CardContent>
+            </Card>
           ) : articles.length === 0 ? (
             <Card>
               <CardContent className="py-12 text-center">
@@ -131,47 +192,56 @@ export function NewsPortalReader() {
           ) : (
             <div className="grid gap-4 sm:grid-cols-2">
               {articles.map((art) => (
-                <Card key={art.id} className="flex flex-col justify-between">
-                  <CardContent className="flex flex-1 flex-col justify-between p-5">
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <Badge variant="info">{art.category_name || "Berita"}</Badge>
-                        <span className="text-[11px] text-[var(--text-muted)]">
-                          {formatShortDate(art.published_at || art.created_at)}
-                        </span>
+                <Link
+                  key={art.id}
+                  href={`${detailBasePath}/${art.slug}`}
+                  className="group block h-full focus:outline-none"
+                >
+                  <Card className="flex h-full flex-col justify-between overflow-hidden transition-colors group-hover:border-[#1688D4]/60 group-hover:bg-slate-50/40 group-focus-visible:ring-2 group-focus-visible:ring-[#1688D4] dark:group-hover:bg-slate-800/30">
+                    {art.thumbnail_url && (
+                      <div className="block aspect-video w-full overflow-hidden border-b border-[var(--border-subtle)] bg-slate-100 dark:bg-slate-900">
+                        <img
+                          src={art.thumbnail_url}
+                          alt={art.title}
+                          className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+                        />
                       </div>
-                      <Link
-                        href={`/news/${art.slug}`}
-                        className="mt-2.5 block text-base font-bold leading-snug text-[var(--text-primary)] hover:text-[#1688D4]"
-                      >
-                        {art.title}
-                      </Link>
-                      <p className="mt-2 line-clamp-3 text-xs leading-relaxed text-[var(--text-secondary)]">
-                        {art.excerpt}
-                      </p>
-                    </div>
+                    )}
+                    <CardContent className="flex flex-1 flex-col justify-between p-5">
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <Badge variant="info">{art.category_name || "Berita"}</Badge>
+                          <span className="text-[11px] text-[var(--text-muted)]">
+                            {formatShortDate(art.published_at || art.created_at)}
+                          </span>
+                        </div>
+                        <h3 className="mt-2.5 block text-base font-bold leading-snug text-[var(--text-primary)] transition-colors group-hover:text-[#1688D4]">
+                          {art.title}
+                        </h3>
+                        <p className="mt-2 line-clamp-3 text-xs leading-relaxed text-[var(--text-secondary)]">
+                          {stripHtmlText(art.excerpt)}
+                        </p>
+                      </div>
 
-                    <div className="mt-4 flex items-center justify-between border-t border-[var(--border-subtle)] pt-3 text-[11px] text-[var(--text-muted)]">
-                      <div className="flex items-center gap-3">
-                        <span className="inline-flex items-center gap-1">
-                          <Eye className="h-3.5 w-3.5" /> {art.views_count}
-                        </span>
-                        <span className="inline-flex items-center gap-1">
-                          <Heart className="h-3.5 w-3.5" /> {art.likes_count}
-                        </span>
-                        <span className="inline-flex items-center gap-1">
-                          <MessageSquare className="h-3.5 w-3.5" /> {art.comments_count}
+                      <div className="mt-4 flex items-center justify-between border-t border-[var(--border-subtle)] pt-3 text-[11px] text-[var(--text-muted)]">
+                        <div className="flex items-center gap-3">
+                          <span className="inline-flex items-center gap-1">
+                            <Eye className="h-3.5 w-3.5" /> {art.views_count}
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <Heart className="h-3.5 w-3.5" /> {art.likes_count}
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <MessageSquare className="h-3.5 w-3.5" /> {art.comments_count}
+                          </span>
+                        </div>
+                        <span className="inline-flex items-center gap-1 font-semibold text-[#1688D4] group-hover:underline">
+                          Baca <ArrowRight className="h-3 w-3" />
                         </span>
                       </div>
-                      <Link
-                        href={`/news/${art.slug}`}
-                        className="inline-flex items-center gap-1 font-semibold text-[#1688D4] hover:underline"
-                      >
-                        Baca <ArrowRight className="h-3 w-3" />
-                      </Link>
-                    </div>
-                  </CardContent>
-                </Card>
+                    </CardContent>
+                  </Card>
+                </Link>
               ))}
             </div>
           )}
@@ -249,5 +319,33 @@ export function NewsPortalReader() {
         </div>
       </div>
     </div>
+  );
+}
+
+export function NewsPortalReader() {
+  return (
+    <Suspense
+      fallback={
+        <div className="space-y-6">
+          <Skeleton className="h-8 w-64" />
+          <div className="grid gap-6 lg:grid-cols-12">
+            <div className="grid gap-4 sm:grid-cols-2 lg:col-span-8">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <Card key={i} className="p-5">
+                  <Skeleton className="h-5 w-24" />
+                  <Skeleton className="mt-3 h-6 w-full" />
+                  <Skeleton className="mt-2 h-14 w-full" />
+                </Card>
+              ))}
+            </div>
+            <div className="lg:col-span-4">
+              <Skeleton className="h-64 w-full" />
+            </div>
+          </div>
+        </div>
+      }
+    >
+      <NewsPortalReaderInner />
+    </Suspense>
   );
 }

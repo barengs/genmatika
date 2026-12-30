@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { usePathname } from "next/navigation";
 import {
   BarChart3,
   ClipboardCheck,
@@ -35,12 +36,24 @@ interface TabDef {
 }
 
 export default function ExamModulePage() {
+  const pathname = usePathname();
+  const isPortalWorkspace = pathname.startsWith("/portal");
+  const isAdminWorkspace = pathname.startsWith("/admin");
+  const isSchoolWorkspace = pathname.startsWith("/school");
+
   const user = useAppSelector((s) => s.auth.user);
   const hydrated = useAppSelector((s) => s.auth.hydrated);
-  const isQuestionManager = canManageQuestionBank(user);
-  const isGrader = canGradeExams(user);
+  const isQuestionManager = !isPortalWorkspace && canManageQuestionBank(user);
+  const isGrader = !isPortalWorkspace && canGradeExams(user);
 
   const tabs = useMemo<TabDef[]>(() => {
+    if (isPortalWorkspace) {
+      return [
+        { id: "catalog", label: "Katalog CBT", icon: Play },
+        { id: "history", label: "Riwayat Saya", icon: History },
+      ];
+    }
+
     const items: TabDef[] = [];
     if (isQuestionManager) {
       items.push(
@@ -55,24 +68,69 @@ export default function ExamModulePage() {
         icon: BarChart3,
       });
     }
-    items.push(
-      { id: "catalog", label: "Katalog CBT", icon: Play },
-      { id: "history", label: "Riwayat Saya", icon: History },
-    );
+    if (!isAdminWorkspace && !isSchoolWorkspace) {
+      items.push(
+        { id: "catalog", label: "Katalog CBT", icon: Play },
+        { id: "history", label: "Riwayat Saya", icon: History },
+      );
+    } else if (items.length === 0) {
+      items.push(
+        { id: "catalog", label: "Katalog CBT", icon: Play },
+        { id: "history", label: "Riwayat Saya", icon: History },
+      );
+    }
     return items;
-  }, [isQuestionManager, isGrader]);
+  }, [isPortalWorkspace, isAdminWorkspace, isSchoolWorkspace, isQuestionManager, isGrader]);
 
   const [selectedTab, setSelectedTab] = useState<TabId | null>(null);
-  const activeTab: TabId = selectedTab && tabs.some((t) => t.id === selectedTab)
-    ? selectedTab
-    : tabs[0]?.id ?? "catalog";
+  const activeTab: TabId =
+    selectedTab && tabs.some((t) => t.id === selectedTab)
+      ? selectedTab
+      : tabs[0]?.id ?? "catalog";
+
+  const headerMeta = isPortalWorkspace
+    ? {
+        title: "Ujian CBT (GM-EXAM)",
+        subtitle:
+          "Pilih paket ujian, tryout, atau sertifikasi yang tersedia untuk dikerjakan, dan pantau hasil serta riwayat sesi CBT Anda.",
+        breadcrumbs: [
+          { label: "Portal Peserta", href: "/portal" },
+          { label: "Ujian CBT" },
+        ],
+      }
+    : isAdminWorkspace
+      ? {
+          title: "Manajemen CBT (GM-EXAM)",
+          subtitle:
+            "Kelola paket ujian, bank soal 6 tipe, pemantauan sesi, penilaian esai, dan analitik kompetensi.",
+          breadcrumbs: [
+            { label: "Backoffice", href: "/admin" },
+            { label: "Manajemen CBT" },
+          ],
+        }
+      : isSchoolWorkspace
+        ? {
+            title: "Ujian CBT Sekolah (GM-EXAM)",
+            subtitle:
+              "Kelola paket asesmen sekolah, bank soal, pemantauan sesi, dan penilaian esai dalam lingkup SchoolScope.",
+            breadcrumbs: [
+              { label: "Workspace Sekolah", href: "/school" },
+              { label: "Ujian CBT Sekolah" },
+            ],
+          }
+        : {
+            title: "GM-EXAM — Computer Based Test",
+            subtitle:
+              "Bank soal terpusat 6 tipe, timer server-side WebSocket, auto-save tangguh, Anti-Cheat Engine, dan analitik kompetensi.",
+            breadcrumbs: [{ label: "Dashboard", href: "/dashboard" }, { label: "GM-EXAM (CBT)" }],
+          };
 
   return (
     <div>
       <PageHeader
-        title="GM-EXAM — Computer Based Test"
-        subtitle="Bank soal terpusat 6 tipe, timer server-side WebSocket, auto-save tangguh, Anti-Cheat Engine, dan analitik kompetensi."
-        breadcrumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "GM-EXAM (CBT)" }]}
+        title={headerMeta.title}
+        subtitle={headerMeta.subtitle}
+        breadcrumbs={headerMeta.breadcrumbs}
         actions={
           <Badge variant="success" className="gap-1.5 px-3 py-1.5">
             <ShieldCheck className="h-3.5 w-3.5" /> Server Time Authority
@@ -124,7 +182,7 @@ export default function ExamModulePage() {
 
           {activeTab === "catalog" && (
             <div className="space-y-4">
-              {isQuestionManager && (
+              {!isPortalWorkspace && isQuestionManager && (
                 <Card>
                   <CardContent className="flex flex-wrap items-center gap-4 p-4 text-xs text-[var(--text-secondary)]">
                     <span className="inline-flex items-center gap-1.5">
@@ -141,7 +199,13 @@ export default function ExamModulePage() {
               <ExamCatalogPanel />
             </div>
           )}
-          {activeTab === "history" && <ExamSessionsPanel mode="own" title="Riwayat Sesi Ujian Saya" />}
+          {activeTab === "history" && (
+            <ExamSessionsPanel
+              mode="own"
+              title="Riwayat Sesi Ujian Saya"
+              onOpenCatalog={() => setSelectedTab("catalog")}
+            />
+          )}
           {activeTab === "manager" && isQuestionManager && <ExamManagerPanel />}
           {activeTab === "bank" && isQuestionManager && <QuestionBankPanel />}
           {activeTab === "sessions" && (isQuestionManager || isGrader) && (

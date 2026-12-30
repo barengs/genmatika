@@ -2,7 +2,7 @@ use axum::{
     Json,
     extract::{Path, Query, State},
     http::StatusCode,
-    routing::{get, patch, post},
+    routing::{get, patch, post, put},
 };
 use loco_rs::{app::AppContext, controller::Routes};
 use serde::Deserialize;
@@ -13,11 +13,12 @@ use crate::{
     error::AppResult,
     middlewares::{AuthUser, OptionalAuthUser},
     services::learning_service::{
-        self, CourseCategoryDto, CourseDetailDto, CourseListItemDto, CourseModuleDto,
-        CreateCourseRequest, CreateDiscussionRequest, CreateLessonRequest, CreateModuleRequest,
-        DiscussionDto, GradeSubmissionRequest, LessonDto, LessonProgressRequest,
-        LessonProgressResultDto, QuizAttemptResultDto, SubmissionDto, SubmitAssignmentRequest,
-        SubmitQuizRequest,
+        self, AssignmentDto, CourseCategoryDto, CourseDetailDto, CourseListItemDto, CourseModuleDto,
+        CourseQuizManageDto, CreateCourseRequest, CreateDiscussionRequest, CreateLessonRequest,
+        CreateModuleRequest, DiscussionDto, GradeSubmissionRequest, LessonDto,
+        LessonProgressRequest, LessonProgressResultDto, QuizAttemptResultDto, SubmissionDto,
+        SubmitAssignmentRequest, SubmitQuizRequest, UpdateCourseRequest, UpdateLessonRequest,
+        UpdateModuleRequest, UpsertAssignmentRequest, UpsertQuizRequest,
     },
 };
 
@@ -29,6 +30,8 @@ pub struct CourseListQuery {
     pub level: Option<String>,
     #[serde(default)]
     pub category: Option<String>,
+    #[serde(default)]
+    pub status: Option<String>,
 }
 
 #[utoipa::path(
@@ -61,6 +64,7 @@ pub async fn list_courses(
         &query.table,
         query.level.as_deref(),
         query.category.as_deref(),
+        query.status.as_deref(),
     )
     .await?;
     Ok(Json(ApiResponse::paginated(
@@ -297,19 +301,283 @@ pub async fn submit_quiz(
     Ok(Json(ApiResponse::ok("Kuis berhasil dinilai otomatis", res)))
 }
 
+#[utoipa::path(
+    put,
+    path = "/api/v1/courses/manage/{id}",
+    tag = "Learning",
+    security(("bearer_auth" = [])),
+    params(("id" = Uuid, Path, description = "ID Course")),
+    request_body = UpdateCourseRequest,
+    responses((status = 200, description = "Course berhasil diperbarui", body = ApiResponse<CourseDetailDto>))
+)]
+pub async fn update_course(
+    State(ctx): State<AppContext>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(req): Json<UpdateCourseRequest>,
+) -> AppResult<Json<ApiResponse<CourseDetailDto>>> {
+    let course = learning_service::update_course(&ctx.db, &auth, id, req).await?;
+    Ok(Json(ApiResponse::ok("Course berhasil diperbarui", course)))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/v1/courses/manage/{id}",
+    tag = "Learning",
+    security(("bearer_auth" = [])),
+    params(("id" = Uuid, Path, description = "ID Course")),
+    responses((status = 200, description = "Course diarsipkan"))
+)]
+pub async fn delete_course(
+    State(ctx): State<AppContext>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<ApiResponse<serde_json::Value>>> {
+    learning_service::delete_course(&ctx.db, &auth, id).await?;
+    Ok(Json(ApiResponse::ok(
+        "Course berhasil diarsipkan",
+        serde_json::json!({ "deleted": true }),
+    )))
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/v1/modules/{id}",
+    tag = "Learning",
+    security(("bearer_auth" = [])),
+    params(("id" = Uuid, Path, description = "ID Module")),
+    request_body = UpdateModuleRequest,
+    responses((status = 200, description = "Modul berhasil diperbarui", body = ApiResponse<CourseModuleDto>))
+)]
+pub async fn update_module(
+    State(ctx): State<AppContext>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(req): Json<UpdateModuleRequest>,
+) -> AppResult<Json<ApiResponse<CourseModuleDto>>> {
+    let module = learning_service::update_module(&ctx.db, &auth, id, req).await?;
+    Ok(Json(ApiResponse::ok("Modul berhasil diperbarui", module)))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/v1/modules/{id}",
+    tag = "Learning",
+    security(("bearer_auth" = [])),
+    params(("id" = Uuid, Path, description = "ID Module")),
+    responses((status = 200, description = "Modul dihapus"))
+)]
+pub async fn delete_module(
+    State(ctx): State<AppContext>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<ApiResponse<serde_json::Value>>> {
+    learning_service::delete_module(&ctx.db, &auth, id).await?;
+    Ok(Json(ApiResponse::ok(
+        "Modul berhasil dihapus",
+        serde_json::json!({ "deleted": true }),
+    )))
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/v1/lessons/{id}",
+    tag = "Learning",
+    security(("bearer_auth" = [])),
+    params(("id" = Uuid, Path, description = "ID Lesson")),
+    request_body = UpdateLessonRequest,
+    responses((status = 200, description = "Lesson berhasil diperbarui", body = ApiResponse<LessonDto>))
+)]
+pub async fn update_lesson(
+    State(ctx): State<AppContext>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(req): Json<UpdateLessonRequest>,
+) -> AppResult<Json<ApiResponse<LessonDto>>> {
+    let lesson = learning_service::update_lesson(&ctx.db, &auth, id, req).await?;
+    Ok(Json(ApiResponse::ok("Materi berhasil diperbarui", lesson)))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/v1/lessons/{id}",
+    tag = "Learning",
+    security(("bearer_auth" = [])),
+    params(("id" = Uuid, Path, description = "ID Lesson")),
+    responses((status = 200, description = "Lesson dihapus"))
+)]
+pub async fn delete_lesson(
+    State(ctx): State<AppContext>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<ApiResponse<serde_json::Value>>> {
+    learning_service::delete_lesson(&ctx.db, &auth, id).await?;
+    Ok(Json(ApiResponse::ok(
+        "Materi berhasil dihapus",
+        serde_json::json!({ "deleted": true }),
+    )))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/courses/{id}/assignments",
+    tag = "Learning",
+    security(("bearer_auth" = [])),
+    params(("id" = Uuid, Path, description = "ID Course")),
+    request_body = UpsertAssignmentRequest,
+    responses((status = 201, description = "Tugas & rubrik dibuat", body = ApiResponse<AssignmentDto>))
+)]
+pub async fn create_assignment(
+    State(ctx): State<AppContext>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(req): Json<UpsertAssignmentRequest>,
+) -> AppResult<(StatusCode, Json<ApiResponse<AssignmentDto>>)> {
+    let item = learning_service::create_assignment(&ctx.db, &auth, id, req).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(ApiResponse::ok("Tugas proyek berhasil ditambahkan", item)),
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/v1/assignments/{id}",
+    tag = "Learning",
+    security(("bearer_auth" = [])),
+    params(("id" = Uuid, Path, description = "ID Assignment")),
+    request_body = UpsertAssignmentRequest,
+    responses((status = 200, description = "Tugas & rubrik diperbarui", body = ApiResponse<AssignmentDto>))
+)]
+pub async fn update_assignment(
+    State(ctx): State<AppContext>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(req): Json<UpsertAssignmentRequest>,
+) -> AppResult<Json<ApiResponse<AssignmentDto>>> {
+    let item = learning_service::update_assignment(&ctx.db, &auth, id, req).await?;
+    Ok(Json(ApiResponse::ok("Tugas proyek berhasil diperbarui", item)))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/v1/assignments/{id}",
+    tag = "Learning",
+    security(("bearer_auth" = [])),
+    params(("id" = Uuid, Path, description = "ID Assignment")),
+    responses((status = 200, description = "Tugas dihapus"))
+)]
+pub async fn delete_assignment(
+    State(ctx): State<AppContext>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<ApiResponse<serde_json::Value>>> {
+    learning_service::delete_assignment(&ctx.db, &auth, id).await?;
+    Ok(Json(ApiResponse::ok(
+        "Tugas proyek berhasil dihapus",
+        serde_json::json!({ "deleted": true }),
+    )))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/quizzes/{id}/manage",
+    tag = "Learning",
+    security(("bearer_auth" = [])),
+    params(("id" = Uuid, Path, description = "ID Quiz")),
+    responses((status = 200, description = "Detail kuis beserta kunci jawaban untuk pengelola", body = ApiResponse<CourseQuizManageDto>))
+)]
+pub async fn get_quiz_manage(
+    State(ctx): State<AppContext>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<ApiResponse<CourseQuizManageDto>>> {
+    let item = learning_service::get_quiz_manage(&ctx.db, &auth, id).await?;
+    Ok(Json(ApiResponse::ok("Detail kuis berhasil dimuat", item)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/courses/{id}/quizzes",
+    tag = "Learning",
+    security(("bearer_auth" = [])),
+    params(("id" = Uuid, Path, description = "ID Course")),
+    request_body = UpsertQuizRequest,
+    responses((status = 201, description = "Kuis dasar dibuat", body = ApiResponse<CourseQuizManageDto>))
+)]
+pub async fn create_quiz(
+    State(ctx): State<AppContext>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(req): Json<UpsertQuizRequest>,
+) -> AppResult<(StatusCode, Json<ApiResponse<CourseQuizManageDto>>)> {
+    let item = learning_service::create_quiz(&ctx.db, &auth, id, req).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(ApiResponse::ok("Kuis dasar berhasil ditambahkan", item)),
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/v1/quizzes/{id}",
+    tag = "Learning",
+    security(("bearer_auth" = [])),
+    params(("id" = Uuid, Path, description = "ID Quiz")),
+    request_body = UpsertQuizRequest,
+    responses((status = 200, description = "Kuis dasar diperbarui", body = ApiResponse<CourseQuizManageDto>))
+)]
+pub async fn update_quiz(
+    State(ctx): State<AppContext>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(req): Json<UpsertQuizRequest>,
+) -> AppResult<Json<ApiResponse<CourseQuizManageDto>>> {
+    let item = learning_service::update_quiz(&ctx.db, &auth, id, req).await?;
+    Ok(Json(ApiResponse::ok("Kuis dasar berhasil diperbarui", item)))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/v1/quizzes/{id}",
+    tag = "Learning",
+    security(("bearer_auth" = [])),
+    params(("id" = Uuid, Path, description = "ID Quiz")),
+    responses((status = 200, description = "Kuis dihapus"))
+)]
+pub async fn delete_quiz(
+    State(ctx): State<AppContext>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<ApiResponse<serde_json::Value>>> {
+    learning_service::delete_quiz(&ctx.db, &auth, id).await?;
+    Ok(Json(ApiResponse::ok(
+        "Kuis dasar berhasil dihapus",
+        serde_json::json!({ "deleted": true }),
+    )))
+}
+
 pub fn routes() -> Routes {
     Routes::new()
         .prefix("/api/v1")
         .add("/course-categories", get(list_categories))
         .add("/courses", get(list_courses).post(create_course))
+        .add("/courses/manage/{id}", put(update_course).delete(delete_course))
         .add("/courses/{slug}", get(get_course))
         .add("/courses/{id}/modules", post(create_module))
+        .add("/modules/{id}", put(update_module).delete(delete_module))
         .add("/modules/{id}/lessons", post(create_lesson))
+        .add("/lessons/{id}", put(update_lesson).delete(delete_lesson))
         .add("/courses/{id}/enroll", post(enroll))
         .add("/lessons/{id}/progress", patch(update_lesson_progress))
         .add("/courses/{id}/discussions", get(list_discussions).post(create_discussion))
+        .add("/courses/{id}/assignments", post(create_assignment))
+        .add("/assignments/{id}", put(update_assignment).delete(delete_assignment))
         .add("/assignments/{id}/submit", post(submit_assignment))
         .add("/assignments/{id}/submissions", get(list_submissions))
         .add("/submissions/{id}/grade", post(grade_submission))
+        .add("/courses/{id}/quizzes", post(create_quiz))
+        .add("/quizzes/{id}/manage", get(get_quiz_manage))
+        .add("/quizzes/{id}", put(update_quiz).delete(delete_quiz))
         .add("/quizzes/{id}/submit", post(submit_quiz))
 }

@@ -17,6 +17,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { SectionPlaceholder } from "@/components/ui/page-placeholder";
 import {
   useCreateReportMutation,
   useGetDailyQuoteQuery,
@@ -37,8 +39,8 @@ export function InspireFeed() {
   const [error, setError] = useState<string | null>(null);
 
   const { data: dailyRes, isLoading: dailyLoading } = useGetDailyQuoteQuery();
-  const { data: quotesRes } = useGetQuotesQuery({ page: 1, per_page: 24 });
-  const { data: storiesRes } = useGetStoriesQuery({ page: 1, per_page: 24 });
+  const { data: quotesRes, isLoading: quotesLoading } = useGetQuotesQuery({ page: 1, per_page: 24 });
+  const { data: storiesRes, isLoading: storiesLoading } = useGetStoriesQuery({ page: 1, per_page: 24 });
   const [createReport, { isLoading: reporting }] = useCreateReportMutation();
 
   const quotes = quotesRes?.data ?? [];
@@ -116,8 +118,10 @@ export function InspireFeed() {
                   <Quote className="h-8 w-8 text-white/30" />
                 </div>
                 {dailyLoading ? (
-                  <div className="mt-6 flex items-center gap-2 text-sm text-white/70">
-                    <Loader2 className="h-4 w-4 animate-spin" /> Memuat kutipan...
+                  <div className="mt-6 space-y-2.5" role="status" aria-live="polite">
+                    <Skeleton className="h-6 w-full bg-white/20" />
+                    <Skeleton className="h-6 w-5/6 bg-white/20" />
+                    <Skeleton className="h-4 w-36 bg-white/15" />
                   </div>
                 ) : (
                   <>
@@ -158,7 +162,9 @@ export function InspireFeed() {
               </div>
             </CardHeader>
             <CardContent>
-              {activeQuote ? (
+              {quotesLoading ? (
+                <SectionPlaceholder layout="list" rows={2} label="Memuat kutipan motivasi..." />
+              ) : activeQuote ? (
                 <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
                   <Badge variant="info">{activeQuote.theme_category}</Badge>
                   <p className="mt-3 text-base font-medium leading-relaxed text-[var(--text-primary)]">
@@ -183,7 +189,12 @@ export function InspireFeed() {
           <Badge variant="outline">{stories.length} kisah</Badge>
         </CardHeader>
         <CardContent className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {stories.map((story) => (
+          {storiesLoading ? (
+            <div className="md:col-span-2 xl:col-span-3">
+              <SectionPlaceholder layout="cards" rows={3} label="Memuat kisah sukses..." />
+            </div>
+          ) : (
+            stories.map((story) => (
             <div key={story.id} className="flex flex-col rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
               <div className="flex items-start justify-between gap-2">
                 <h3 className="text-sm font-semibold text-[var(--text-primary)]">{story.title}</h3>
@@ -222,7 +233,7 @@ export function InspireFeed() {
                 </div>
               )}
             </div>
-          ))}
+          )))}
         </CardContent>
       </Card>
 

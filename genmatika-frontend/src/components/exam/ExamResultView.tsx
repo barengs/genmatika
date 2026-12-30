@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -26,6 +27,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { getApiErrorMessage } from "@/lib/api-error";
+import { sanitizeArticleHtml } from "@/lib/html-content";
 import { notify } from "@/lib/notify";
 import type { ExamResult, ExamResultQuestion } from "@/lib/types";
 import { formatDateTimeId, formatScore, QUESTION_TYPE_LABELS, SESSION_STATUS_LABELS } from "./examUtils";
@@ -187,6 +189,7 @@ function masteryBadge(level: string): "success" | "warning" | "danger" {
 interface ExamResultViewProps {
   result: ExamResult;
   variant?: "page" | "modal" | "cbt";
+  workspacePrefix?: string;
   onClose?: () => void;
   onBack?: () => void;
   onRetry?: () => void;
@@ -196,11 +199,22 @@ interface ExamResultViewProps {
 export function ExamResultView({
   result,
   variant = "page",
+  workspacePrefix,
   onClose,
   onBack,
   onRetry,
   retryLabel = "Ulangi Ujian",
 }: ExamResultViewProps) {
+  const pathname = usePathname();
+  const prefix =
+    workspacePrefix ??
+    (pathname.startsWith("/admin")
+      ? "/admin"
+      : pathname.startsWith("/school")
+        ? "/school"
+        : pathname.startsWith("/portal")
+          ? "/portal"
+          : "");
   const certificate = result.certificate;
   const isCbt = variant === "cbt";
   const ended = result.status !== "in_progress";
@@ -347,7 +361,7 @@ export function ExamResultView({
               )}
               {result.passed && (
                 <Button variant="outline" size="sm" asChild>
-                  <Link href="/certificates">
+                  <Link href={`${prefix}/certificates`}>
                     <Award className="h-4 w-4" /> Buka E-Sertifikat
                   </Link>
                 </Button>
@@ -488,7 +502,7 @@ export function ExamResultView({
                 {result.remedial_recommendations.map((course) => (
                   <Link
                     key={course.course_id}
-                    href={`/learning/${course.slug}`}
+                    href={`${prefix}/learning/${course.slug}`}
                     className="block rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 transition-colors hover:bg-slate-50 dark:hover:bg-slate-900/50"
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -536,7 +550,10 @@ export function ExamResultView({
                       {idx + 1}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium text-[var(--text-primary)]">{q.question_text}</p>
+                      <div
+                        className="genmatika-prose text-sm"
+                        dangerouslySetInnerHTML={{ __html: sanitizeArticleHtml(q.question_text) }}
+                      />
                       <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px]">
                         <Badge variant="outline">{QUESTION_TYPE_LABELS[q.question_type] ?? q.question_type}</Badge>
                         <Badge variant="purple">{q.competency_tag}</Badge>

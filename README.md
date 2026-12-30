@@ -6,6 +6,7 @@ Platform Digital Pembelajaran, Ujian CBT, Pemetaan Karier, dan Pengembangan Tale
 
 - `genmatika-backend/` — Backend Modular Monolith **Rust (Loco.rs / Axum + SeaORM + PostgreSQL + OpenAPI `utoipa`)**
 - `genmatika-frontend/` — Frontend **Next.js (App Router) + TypeScript + Tailwind CSS + shadcn/ui + Redux Toolkit (RTK + RTK Query) + TanStack Table v8 + TanStack Charts**
+- `docs/DEPLOY_VPS_CICD.md` — Panduan deployment produksi ke VPS bersama (Docker container terisolasi + reverse proxy eksisting + CI/CD GitHub Actions)
 - `BLUEPRINT_GENMATIKA_V2.md` — Master Blueprint Arsitektur & Spesifikasi Sistem v2.1
 - `docker-compose.yml` — PostgreSQL (`pgvector`) & Redis untuk lingkungan lokal
 
@@ -126,6 +127,7 @@ docker compose ps
 - Prometheus: `http://localhost:9090` · Grafana: `http://localhost:3001` (dashboard **GENMATIKA — AI Gateway Overview** otomatis terprovision).
 - Endpoint scrape metrik: `GET /api/v1/metrics/prometheus`. Jika `METRICS_TOKEN` diset, aktifkan blok `authorization` (`Bearer <token>`) di `monitoring/prometheus/prometheus.yml` atau kirim header `X-Metrics-Token: <token>`. Endpoint JSON admin tetap di `GET /api/v1/metrics`.
 - CI GitHub Actions: `cargo build --locked`, `cargo test --locked` (Postgres + Redis service), `bun run typecheck`, `bun run build`, dan validasi `docker compose config`.
+- Panduan deploy produksi ke VPS bersama yang sudah menjalankan container/sistem lain (stack Docker terisolasi di belakang `genmatika-gateway`, integrasi NPM/Traefik/Caddy/Host Nginx, GHCR, WebSocket CBT, SSE GEN-Bot, rollback otomatis, & backup UU PDP): lihat [docs/DEPLOY_VPS_CICD.md](./docs/DEPLOY_VPS_CICD.md).
 
 ### UAT & Penetration Test Otomatis
 

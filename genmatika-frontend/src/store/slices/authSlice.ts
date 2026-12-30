@@ -36,11 +36,14 @@ export const authSlice = createSlice({
       state.isAuthenticated = false;
       state.hydrated = true;
     },
+    setAccessToken(state, action: PayloadAction<string | null>) {
+      state.accessToken = action.payload;
+    },
     markHydrated(state) {
       state.hydrated = true;
     },
   },
 });
 
-export const { setCredentials, clearCredentials, markHydrated } = authSlice.actions;
+export const { setCredentials, clearCredentials, setAccessToken, markHydrated } = authSlice.actions;
 export default authSlice.reducer;

@@ -235,6 +235,22 @@ export interface NewsCategory {
   article_count?: number;
 }
 
+export interface NewsTag {
+  id: string;
+  name: string;
+  slug: string;
+  article_count: number;
+}
+
+export interface UploadedImage {
+  url: string;
+  filename: string;
+  width: number;
+  height: number;
+  size_bytes: number;
+  format: string;
+}
+
 export interface UpsertNewsCategoryRequest {
   name: string;
   slug?: string;
@@ -313,9 +329,11 @@ export interface ArticleDetail {
 
 export interface UpsertArticleRequest {
   title: string;
+  slug?: string;
   category_id?: string;
   excerpt?: string;
   content: string;
+  thumbnail_url?: string;
   video_embed_url?: string;
   status?: string;
   tags?: string[];
@@ -355,6 +373,7 @@ export interface CourseListItem {
   title: string;
   slug: string;
   description: string;
+  category_id?: string | null;
   category_name?: string | null;
   category_slug?: string | null;
   level: "beginner" | "intermediate" | "advanced";
@@ -452,6 +471,7 @@ export interface CourseDetail {
   title: string;
   slug: string;
   description: string;
+  category_id?: string | null;
   category_name?: string | null;
   level: string;
   duration_hours: number;
@@ -490,6 +510,87 @@ export interface QuizAttemptResult {
     is_correct: boolean;
     correct_option_index: number;
     explanation: string;
+  }[];
+}
+
+export interface UpsertCourseRequest {
+  title: string;
+  slug?: string;
+  category_id?: string;
+  description?: string;
+  level?: "beginner" | "intermediate" | "advanced" | string;
+  duration_hours?: number;
+  passing_score?: number;
+  status?: "draft" | "published" | "archived" | string;
+}
+
+export interface UpsertModuleRequest {
+  title: string;
+  description?: string;
+  order_index?: number;
+}
+
+export interface UpsertLessonRequest {
+  module_id?: string;
+  title: string;
+  lesson_type: "youtube_video" | "pdf" | "article" | "live_link" | string;
+  content_markdown?: string;
+  video_url?: string;
+  pdf_url?: string;
+  live_meeting_url?: string;
+  duration_minutes?: number;
+  order_index?: number;
+  is_preview?: boolean;
+}
+
+export interface RubricCriterionInput {
+  criterion_name: string;
+  weight: number;
+  max_points?: number;
+  description?: string;
+}
+
+export interface UpsertAssignmentRequest {
+  title: string;
+  description?: string;
+  module_id?: string;
+  deadline_at?: string | null;
+  max_score?: number;
+  rubric_name?: string;
+  rubric_criteria?: RubricCriterionInput[];
+}
+
+export interface QuizQuestionInput {
+  question_text: string;
+  options: string[];
+  correct_option_index: number;
+  explanation?: string;
+}
+
+export interface UpsertQuizRequest {
+  title: string;
+  description?: string;
+  module_id?: string;
+  passing_score?: number;
+  time_limit_minutes?: number;
+  questions: QuizQuestionInput[];
+}
+
+export interface CourseQuizManageItem {
+  id: string;
+  course_id: string;
+  module_id?: string | null;
+  title: string;
+  description: string;
+  passing_score: number;
+  time_limit_minutes: number;
+  questions: {
+    id: string;
+    question_text: string;
+    options: string[];
+    correct_option_index: number;
+    explanation: string;
+    order_index: number;
   }[];
 }
 

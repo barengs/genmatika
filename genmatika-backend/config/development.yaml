@@ -12,7 +12,7 @@ server:
   middlewares:
     limit_payload:
       enable: true
-      body_limit: 5mb
+      body_limit: 6mb
     logger:
       enable: true
     catch_panic:

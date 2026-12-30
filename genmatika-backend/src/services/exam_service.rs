@@ -131,6 +131,28 @@ struct PreparedQuestion {
     options: Vec<QuestionOptionDto>,
 }
 
+fn strip_html_plain(input: &str) -> String {
+    let mut stripped = String::with_capacity(input.len());
+    let mut in_tag = false;
+    for ch in input.chars() {
+        match ch {
+            '<' => {
+                in_tag = true;
+                stripped.push(' ');
+            }
+            '>' => in_tag = false,
+            c if !in_tag => stripped.push(c),
+            _ => {}
+        }
+    }
+    stripped
+        .replace("&nbsp;", " ")
+        .replace("&NBSP;", " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 async fn prepare_question(db: &DatabaseConnection, req: &CreateQuestionRequest) -> AppResult<PreparedQuestion> {
     let question_type = req.question_type.trim().to_lowercase();
     if !QUESTION_TYPES.contains(&question_type.as_str()) {
@@ -149,7 +171,7 @@ async fn prepare_question(db: &DatabaseConnection, req: &CreateQuestionRequest) 
         return Err(AppError::Validation("difficulty harus easy, medium, atau hard".to_string()));
     }
     let question_text = req.question_text.trim().to_string();
-    if question_text.chars().count() < 5 {
+    if strip_html_plain(&question_text).chars().count() < 5 {
         return Err(AppError::Validation(
             "Teks soal minimal 5 karakter".to_string(),
         ));
@@ -1098,7 +1120,7 @@ async fn normalize_exam_request(db: &DatabaseConnection, req: &CreateExamRequest
         passing_score,
         max_attempts,
         is_randomized: req.is_randomized.unwrap_or(true),
-        strict_anticheat: req.strict_anticheat.unwrap_or(false),
+        strict_anticheat: req.strict_anticheat.unwrap_or(true),
         max_cheat_warnings,
         start_time: req.start_time,
         end_time: req.end_time,
@@ -3026,6 +3048,12 @@ pub async fn record_cheat_event(
         event_type.as_str(),
         "tab_switch" | "window_blur" | "fullscreen_exit" | "copy_paste_attempt"
     );
+    let effective_max = if session.strict_anticheat || session.max_cheat_warnings > 0 {
+        session.max_cheat_warnings
+    } else {
+        3
+    };
+
     let mut warnings_count = session.cheat_warnings_count;
     if is_violation && session.status == "in_progress" {
         warnings_count += 1;
@@ -3037,10 +3065,8 @@ pub async fn record_cheat_event(
         .await?;
     }
 
-    let should_disqualify = session.status == "in_progress"
-        && session.strict_anticheat
-        && is_violation
-        && warnings_count > session.max_cheat_warnings;
+    let should_disqualify =
+        session.status == "in_progress" && is_violation && warnings_count > effective_max;
 
     if should_disqualify {
         finalize_session(db, session.id, Some("disqualified")).await?;
@@ -3048,34 +3074,35 @@ pub async fn record_cheat_event(
             log_id,
             event_type,
             warnings_count,
-            max_cheat_warnings: session.max_cheat_warnings,
+            max_cheat_warnings: effective_max,
             action: "disqualified".to_string(),
             session_status: "disqualified".to_string(),
-            message: "Batas peringatan anti-cheat terlampaui. Sesi ujian didiskualifikasi."
+            message: "Batas peringatan anti-cheat terlampaui. Sesi ujian didiskualifikasi secara otomatis."
                 .to_string(),
         });
     }
 
-    let action = if session.status != "in_progress" {
-        "logged".to_string()
-    } else if is_violation {
-        if session.strict_anticheat {
-            "warned".to_string()
-        } else {
-            "logged".to_string()
-        }
+    let action = if session.status == "in_progress" && is_violation {
+        "warned".to_string()
     } else {
         "logged".to_string()
     };
 
-    let remaining_warn = (session.max_cheat_warnings - warnings_count).max(0);
+    let event_label = match event_type.as_str() {
+        "tab_switch" => "berpindah tab/meminimalkan layar",
+        "window_blur" => "meninggalkan fokus jendela ujian",
+        "fullscreen_exit" => "keluar dari mode layar penuh",
+        "copy_paste_attempt" => "percobaan salin/tempel/klik kanan/pintasan terlarang",
+        other => other,
+    };
+
+    let remaining_warn = (effective_max - warnings_count).max(0);
     let message = if action == "warned" {
         format!(
-            "Pelanggaran integritas terdeteksi ({event_type}). Peringatan {}/{} (sisa toleransi {remaining_warn}).",
-            warnings_count, session.max_cheat_warnings
+            "Pelanggaran integritas terdeteksi ({event_label}). Peringatan {warnings_count}/{effective_max} (sisa toleransi {remaining_warn})."
         )
     } else if is_violation {
-        format!("Aktivitas {event_type} tercatat pada audit log.")
+        format!("Aktivitas {event_label} tercatat pada audit log.")
     } else {
         format!("Event {event_type} tercatat pada audit log.")
     };
@@ -3084,7 +3111,7 @@ pub async fn record_cheat_event(
         log_id,
         event_type,
         warnings_count,
-        max_cheat_warnings: session.max_cheat_warnings,
+        max_cheat_warnings: effective_max,
         action,
         session_status: session.status.clone(),
         message,

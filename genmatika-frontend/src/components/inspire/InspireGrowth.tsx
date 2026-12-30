@@ -17,6 +17,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { SectionPlaceholder } from "@/components/ui/page-placeholder";
 import {
   useCreateReflectionMutation,
   useGetChallengesQuery,
@@ -39,12 +40,15 @@ export function InspireGrowth() {
   const [error, setError] = useState<string | null>(null);
 
   const { data: achievementsRes, isLoading: pointsLoading } = useGetMyAchievementsQuery();
-  const { data: challengesRes } = useGetChallengesQuery({
+  const { data: challengesRes, isLoading: challengesLoading } = useGetChallengesQuery({
     page: 1,
     per_page: 30,
     status: challengeFilter === "all" ? undefined : challengeFilter,
   });
-  const { data: reflectionsRes } = useGetReflectionsQuery({ page: 1, per_page: 30 });
+  const { data: reflectionsRes, isLoading: reflectionsLoading } = useGetReflectionsQuery({
+    page: 1,
+    per_page: 30,
+  });
   const [createReflection, { isLoading: submitting }] = useCreateReflectionMutation();
 
   const achievements = achievementsRes?.data;
@@ -103,7 +107,7 @@ export function InspireGrowth() {
         </CardHeader>
         <CardContent className="space-y-4">
           {pointsLoading ? (
-            <p className="text-sm text-[var(--text-muted)]">Memuat pencapaian...</p>
+            <SectionPlaceholder layout="cards" rows={3} label="Memuat pencapaian..." />
           ) : achievements ? (
             <>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -219,8 +223,12 @@ export function InspireGrowth() {
               </select>
             </CardHeader>
             <CardContent className="space-y-3">
-              {challenges.length === 0 && <p className="text-sm text-[var(--text-muted)]">Belum ada tantangan.</p>}
-              {challenges.map((challenge) => (
+              {challengesLoading ? (
+                <SectionPlaceholder layout="list" rows={3} label="Memuat tantangan mingguan..." />
+              ) : challenges.length === 0 ? (
+                <p className="text-sm text-[var(--text-muted)]">Belum ada tantangan.</p>
+              ) : null}
+              {!challengesLoading && challenges.map((challenge) => (
                 <div key={challenge.id} className="rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
@@ -309,8 +317,12 @@ export function InspireGrowth() {
               <Badge variant="outline">{reflections.length} entri</Badge>
             </CardHeader>
             <CardContent className="space-y-2">
-              {reflections.length === 0 && <p className="text-sm text-[var(--text-muted)]">Belum ada refleksi. Mulai tulis satu hari ini!</p>}
-              {reflections.map((r) => (
+              {reflectionsLoading ? (
+                <SectionPlaceholder layout="list" rows={3} label="Memuat jurnal refleksi..." />
+              ) : reflections.length === 0 ? (
+                <p className="text-sm text-[var(--text-muted)]">Belum ada refleksi. Mulai tulis satu hari ini!</p>
+              ) : null}
+              {!reflectionsLoading && reflections.map((r) => (
                 <div key={r.id} className="rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] text-[var(--text-muted)]">{formatShortDate(r.created_at)}</span>

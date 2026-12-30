@@ -239,7 +239,7 @@ export default function SchoolsPage() {
         ),
       },
     ],
-    [],
+    [wsPrefix],
   );
 
   return (
@@ -247,54 +247,57 @@ export default function SchoolsPage() {
       <PageHeader
         title="Manajemen Sekolah Mitra"
         subtitle="Kelola sekolah mitra, kelas, dan siswa dengan isolasi akses otomatis per sekolah."
-        breadcrumbs={[
-          { label: "GENMATIKA", href: "/dashboard" },
-          { label: "Sekolah Mitra" },
-        ]}
+        breadcrumbs={
+          wsPrefix === "/admin"
+            ? [{ label: "Backoffice", href: "/admin" }, { label: "Sekolah Mitra" }]
+            : [{ label: "GENMATIKA", href: "/dashboard" }, { label: "Sekolah Mitra" }]
+        }
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Dialog open={joinOpen} onOpenChange={setJoinOpen}>
-              <DialogTrigger asChild>
-                <Button variant="outline" size="sm">
-                  <KeyRound className="h-4 w-4 text-[#1688D4]" />
-                  Gabung Kelas
-                </Button>
-              </DialogTrigger>
-              <DialogContent>
-                <DialogHeader>
-                  <DialogTitle>Gabung Kelas dengan Kode Unik</DialogTitle>
-                  <DialogDescription>
-                    Masukkan kode kelas dari guru atau admin sekolah (contoh: <code>GM-SMAN1-XI1</code>).
-                  </DialogDescription>
-                </DialogHeader>
-                <form onSubmit={handleJoinClass} className="space-y-4">
-                  <Input
-                    value={joinCode}
-                    onChange={(e) => setJoinCode(e.target.value)}
-                    placeholder="Contoh: GM-SMAN1-XI1"
-                    className="font-mono uppercase"
-                  />
-                  {joinMessage && (
-                    <div
-                      className={`rounded border border-[var(--border-subtle)] bg-slate-50 px-3 py-2 text-xs font-medium dark:bg-slate-900/50 ${
-                        joinMessage.ok ? "text-[#159B79]" : "text-[#DC2626]"
-                      }`}
-                    >
-                      {joinMessage.text}
+            {wsPrefix !== "/admin" && (
+              <Dialog open={joinOpen} onOpenChange={setJoinOpen}>
+                <DialogTrigger asChild>
+                  <Button variant="outline" size="sm">
+                    <KeyRound className="h-4 w-4 text-[#1688D4]" />
+                    Gabung Kelas
+                  </Button>
+                </DialogTrigger>
+                <DialogContent>
+                  <DialogHeader>
+                    <DialogTitle>Gabung Kelas dengan Kode Unik</DialogTitle>
+                    <DialogDescription>
+                      Masukkan kode kelas dari guru atau admin sekolah (contoh: <code>GM-SMAN1-XI1</code>).
+                    </DialogDescription>
+                  </DialogHeader>
+                  <form onSubmit={handleJoinClass} className="space-y-4">
+                    <Input
+                      value={joinCode}
+                      onChange={(e) => setJoinCode(e.target.value)}
+                      placeholder="Contoh: GM-SMAN1-XI1"
+                      className="font-mono uppercase"
+                    />
+                    {joinMessage && (
+                      <div
+                        className={`rounded border border-[var(--border-subtle)] bg-slate-50 px-3 py-2 text-xs font-medium dark:bg-slate-900/50 ${
+                          joinMessage.ok ? "text-[#159B79]" : "text-[#DC2626]"
+                        }`}
+                      >
+                        {joinMessage.text}
+                      </div>
+                    )}
+                    <div className="flex justify-end gap-2">
+                      <Button type="button" variant="outline" onClick={() => setJoinOpen(false)}>
+                        Tutup
+                      </Button>
+                      <Button type="submit" variant="electric" disabled={isJoining}>
+                        {isJoining && <Loader2 className="h-4 w-4 animate-spin" />}
+                        Gabung Sekarang
+                      </Button>
                     </div>
-                  )}
-                  <div className="flex justify-end gap-2">
-                    <Button type="button" variant="outline" onClick={() => setJoinOpen(false)}>
-                      Tutup
-                    </Button>
-                    <Button type="submit" variant="electric" disabled={isJoining}>
-                      {isJoining && <Loader2 className="h-4 w-4 animate-spin" />}
-                      Gabung Sekarang
-                    </Button>
-                  </div>
-                </form>
-              </DialogContent>
-            </Dialog>
+                  </form>
+                </DialogContent>
+              </Dialog>
+            )}
 
             {canCreate ? (
               <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>

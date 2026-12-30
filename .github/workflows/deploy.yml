@@ -1,0 +1,214 @@
+name: GENMATIKA CD (Shared VPS Docker — NPM Mode A)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  test:
+    name: CI Gate — Backend & Frontend
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: genmatika_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d genmatika_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/genmatika_test
+      REDIS_URL: redis://localhost:6379
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: genmatika-backend
+      - name: Backend tests
+        working-directory: genmatika-backend
+        run: cargo test --locked
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Frontend typecheck & build
+        working-directory: genmatika-frontend
+        run: |
+          bun install --frozen-lockfile
+          bun run typecheck
+          bun run build
+
+  build-and-push:
+    name: Build & Push Images (GHCR)
+    needs: test
+    runs-on: ubuntu-latest
+    outputs:
+      image_tag: ${{ steps.meta.outputs.tag }}
+      ghcr_owner: ${{ steps.meta.outputs.owner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate required repository variables
+        env:
+          NEXT_PUBLIC_API_ORIGIN: ${{ vars.NEXT_PUBLIC_API_ORIGIN || secrets.NEXT_PUBLIC_API_ORIGIN }}
+        run: |
+          if [ -z "$NEXT_PUBLIC_API_ORIGIN" ]; then
+            echo "::error::NEXT_PUBLIC_API_ORIGIN wajib diisi di Repository Variables atau Secrets (contoh: https://app.genmatika.id)."
+            exit 1
+          fi
+
+      - name: Compute image tag & lowercase owner
+        id: meta
+        env:
+          OWNER_INPUT: ${{ vars.GHCR_OWNER || secrets.GHCR_OWNER || github.repository_owner }}
+        run: |
+          echo "owner=${OWNER_INPUT,,}" >> "$GITHUB_OUTPUT"
+          echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build & push backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./genmatika-backend
+          push: true
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          tags: |
+            ghcr.io/${{ steps.meta.outputs.owner }}/genmatika-backend:${{ steps.meta.outputs.tag }}
+            ghcr.io/${{ steps.meta.outputs.owner }}/genmatika-backend:latest
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Build & push frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./genmatika-frontend
+          push: true
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          build-args: |
+            NEXT_PUBLIC_API_ORIGIN=${{ vars.NEXT_PUBLIC_API_ORIGIN || secrets.NEXT_PUBLIC_API_ORIGIN }}
+          tags: |
+            ghcr.io/${{ steps.meta.outputs.owner }}/genmatika-frontend:${{ steps.meta.outputs.tag }}
+            ghcr.io/${{ steps.meta.outputs.owner }}/genmatika-frontend:latest
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+  deploy:
+    name: Deploy GENMATIKA Stack via SSH (Mode A / NPM)
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Deploy & internal health check with auto-rollback
+        uses: appleboy/ssh-action@v1.2.0
+        env:
+          APP_DIR: ${{ secrets.VPS_APP_DIR || '/opt/genmatika' }}
+          NEW_TAG: ${{ needs.build-and-push.outputs.image_tag }}
+          GHCR_OWNER: ${{ needs.build-and-push.outputs.ghcr_owner }}
+          GHCR_TOKEN: ${{ secrets.GHCR_PULL_TOKEN || secrets.GITHUB_TOKEN }}
+          USING_EPHEMERAL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN == '' && '1' || '0' }}
+          GH_ACTOR: ${{ github.actor }}
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          envs: APP_DIR,NEW_TAG,GHCR_OWNER,GHCR_TOKEN,USING_EPHEMERAL_TOKEN,GH_ACTOR
+          script: |
+            set -euo pipefail
+
+            cleanup() {
+              if [ "$USING_EPHEMERAL_TOKEN" = "1" ]; then
+                docker logout ghcr.io >/dev/null 2>&1 || true
+              fi
+            }
+            trap cleanup EXIT
+
+            cd "$APP_DIR"
+
+            if [ ! -f docker-compose.prod.yml ] || [ ! -f .env ]; then
+              echo "ERROR: docker-compose.prod.yml atau .env tidak ditemukan di $APP_DIR"
+              exit 1
+            fi
+
+            echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GH_ACTOR" --password-stdin
+
+            set_env_var() {
+              local key="$1"
+              local value="$2"
+              if grep -qE "^${key}=" .env; then
+                sed -i "s|^${key}=.*|${key}=${value}|" .env
+              else
+                echo "${key}=${value}" >> .env
+              fi
+            }
+
+            PREV_TAG=$(grep -E '^IMAGE_TAG=' .env | cut -d'=' -f2- || echo "latest")
+            echo "Deploying genmatika $NEW_TAG (previous: $PREV_TAG)..."
+
+            set_env_var "GHCR_OWNER" "$GHCR_OWNER"
+            set_env_var "IMAGE_TAG" "$NEW_TAG"
+            export GHCR_OWNER="$GHCR_OWNER"
+            export IMAGE_TAG="$NEW_TAG"
+
+            # Hanya mengelola project compose "genmatika" — NPM & sistem lain tidak tersentuh
+            docker compose -f docker-compose.prod.yml pull backend frontend
+            docker compose -f docker-compose.prod.yml up -d --remove-orphans
+
+            # Health check internal lewat genmatika-gateway (0 port host dibuka)
+            HEALTHY=0
+            for i in $(seq 1 30); do
+              if docker compose -f docker-compose.prod.yml exec -T gateway wget -qO- http://backend:5150/api/v1/health/ready >/dev/null 2>&1 && \
+                 docker compose -f docker-compose.prod.yml exec -T gateway wget -qO- http://frontend:3000 >/dev/null 2>&1; then
+                HEALTHY=1
+                break
+              fi
+              sleep 3
+            done
+
+            if [ "$HEALTHY" -ne 1 ]; then
+              echo "ERROR: Health check gagal! Log terakhir backend & frontend:"
+              docker compose -f docker-compose.prod.yml logs --tail=40 backend frontend || true
+              echo "Rollback genmatika ke $PREV_TAG..."
+              set_env_var "IMAGE_TAG" "$PREV_TAG"
+              export IMAGE_TAG="$PREV_TAG"
+              docker compose -f docker-compose.prod.yml pull backend frontend || true
+              docker compose -f docker-compose.prod.yml up -d --remove-orphans
+              exit 1
+            fi
+
+            # Pembersihan aman: hanya dangling layers tanpa mengganggu image sistem lain
+            docker image prune -f
+            echo "Deploy genmatika $NEW_TAG sukses!"

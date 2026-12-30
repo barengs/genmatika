@@ -1,13 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
+import type { ColumnDef } from "@tanstack/react-table";
 import {
   AlertTriangle,
   Award,
   Ban,
   BadgeCheck,
-  CalendarDays,
   CheckCircle2,
   Copy,
   Download,
@@ -18,14 +19,13 @@ import {
   Plus,
   QrCode,
   RefreshCw,
-  Search,
   ShieldAlert,
   ShieldCheck,
   XCircle,
 } from "lucide-react";
+import { DataTable } from "@/components/data-table/DataTable";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -34,7 +34,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
 import {
   useGetCertificatesQuery,
   useGetCoursesQuery,
@@ -54,6 +53,16 @@ interface CertificatesPanelProps {
 }
 
 export function CertificatesPanel({ canManage }: CertificatesPanelProps) {
+  const pathname = usePathname();
+  const wsPrefix = pathname.startsWith("/admin")
+    ? "/admin"
+    : pathname.startsWith("/school")
+      ? "/school"
+      : pathname.startsWith("/portal")
+        ? "/portal"
+        : "";
+  const examHref = `${wsPrefix || "/portal"}/exam`;
+
   const user = useAppSelector((s) => s.auth.user);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
@@ -61,7 +70,7 @@ export function CertificatesPanel({ canManage }: CertificatesPanelProps) {
 
   const { data, isLoading, isFetching, isError, error: queryError, refetch } = useGetCertificatesQuery({
     page,
-    per_page: 9,
+    per_page: 10,
     search,
     status: statusFilter,
     all: canManage ? true : undefined,
@@ -84,14 +93,14 @@ export function CertificatesPanel({ canManage }: CertificatesPanelProps) {
     setIssueOpen(true);
   };
 
-  const handleCopyCode = async (code: string) => {
+  const handleCopyCode = useCallback(async (code: string) => {
     try {
       await navigator.clipboard.writeText(code);
       notify.success("Kode verifikasi berhasil disalin.");
     } catch (err) {
       notify.error(getApiErrorMessage(err, "Gagal menyalin kode verifikasi."));
     }
-  };
+  }, []);
 
   const handleCopyLink = async (code: string) => {
     try {
@@ -121,49 +130,214 @@ export function CertificatesPanel({ canManage }: CertificatesPanelProps) {
 
   const canListUsers = hasAnyRole(user, ["super_admin", "admin", "school_admin", "mentor"]);
 
-  return (
-    <div className="space-y-5">
-      <Card>
-        <CardContent className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center">
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
-            <Input
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
-              }}
-              placeholder={
-                canManage
-                  ? "Cari nomor sertifikat, kode verifikasi, judul, atau nama peserta..."
-                  : "Cari nomor sertifikat, kode verifikasi, atau judul..."
-              }
-              className="pl-9"
-            />
-          </div>
-          <select
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
-              setPage(1);
-            }}
-            className="h-10 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-primary)]"
-          >
-            <option value="all">Semua Status</option>
-            <option value="valid">Aktif / Valid</option>
-            <option value="revoked">Dicabut</option>
-          </select>
-          <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
-            <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} /> Muat Ulang
-          </Button>
-          {canManage && (
-            <Button variant="cta" size="sm" onClick={openIssueDialog}>
-              <Plus className="h-4 w-4" /> Terbitkan Manual
-            </Button>
-          )}
-        </CardContent>
-      </Card>
+  const columns = useMemo<ColumnDef<CertificateItem, unknown>[]>(() => {
+    const cols: ColumnDef<CertificateItem, unknown>[] = [
+      {
+        accessorKey: "title",
+        header: "Sertifikat & Nomor",
+        cell: ({ row }) => {
+          const cert = row.original;
+          return (
+            <div className="flex min-w-[260px] max-w-md items-start gap-3">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setQrCertificate(cert);
+                }}
+                title="Lihat QR verifikasi"
+                className="mt-0.5 flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded border border-[var(--border-subtle)] bg-white p-0.5 transition-transform hover:scale-105"
+              >
+                <img
+                  src={cert.qr_svg_url}
+                  alt={`QR ${cert.verification_code}`}
+                  className="h-full w-full object-contain"
+                />
+              </button>
+              <div className="min-w-0 space-y-0.5">
+                <div className="line-clamp-1 font-semibold text-[var(--text-primary)]">
+                  {cert.title}
+                </div>
+                <div className="font-mono text-[11px] text-[var(--text-muted)]">
+                  {cert.certificate_number}
+                </div>
+                <p className="line-clamp-1 text-[11px] text-[var(--text-muted)]">
+                  {cert.description || "Sertifikat kompetensi resmi GENMATIKA."}
+                </p>
+              </div>
+            </div>
+          );
+        },
+      },
+    ];
 
+    if (canManage) {
+      cols.push({
+        accessorKey: "user_name",
+        header: "Penerima",
+        cell: ({ row }) => (
+          <span className="whitespace-nowrap font-medium text-[var(--text-primary)]">
+            {row.original.user_name}
+          </span>
+        ),
+      });
+    }
+
+    cols.push(
+      {
+        accessorKey: "course_title",
+        header: "Program & Skor",
+        cell: ({ row }) => {
+          const cert = row.original;
+          return (
+            <div className="min-w-[180px] max-w-xs space-y-1 text-xs">
+              {cert.course_title && (
+                <div className="truncate text-[var(--text-secondary)]">
+                  <span className="text-[var(--text-muted)]">Course: </span>
+                  {cert.course_title}
+                </div>
+              )}
+              {cert.exam_title && (
+                <div className="truncate text-[var(--text-secondary)]">
+                  <span className="text-[var(--text-muted)]">Ujian: </span>
+                  {cert.exam_title}
+                </div>
+              )}
+              {!cert.course_title && !cert.exam_title && (
+                <span className="text-[var(--text-muted)]">—</span>
+              )}
+              {cert.score !== null && cert.score !== undefined && (
+                <div>
+                  <Badge variant="info">Skor {formatScore(cert.score)}</Badge>
+                </div>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        accessorKey: "verification_code",
+        header: "Kode Verifikasi",
+        cell: ({ row }) => {
+          const cert = row.original;
+          return (
+            <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              <Link
+                href={`/verify/${encodeURIComponent(cert.verification_code)}`}
+                target="_blank"
+                onClick={(e) => e.stopPropagation()}
+                className="font-mono text-xs font-semibold text-[#1688D4] hover:underline"
+              >
+                {cert.verification_code}
+              </Link>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void handleCopyCode(cert.verification_code);
+                }}
+                title="Salin kode verifikasi"
+                className="cursor-pointer rounded p-1 text-[var(--text-muted)] hover:bg-slate-200/70 hover:text-[var(--text-primary)] dark:hover:bg-slate-800"
+              >
+                <Copy className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          );
+        },
+      },
+      {
+        accessorKey: "issued_at",
+        header: "Status & Terbit",
+        cell: ({ row }) => {
+          const cert = row.original;
+          return (
+            <div className="space-y-1 whitespace-nowrap text-xs">
+              <Badge variant={cert.is_valid ? "success" : "danger"}>
+                {cert.is_valid ? (
+                  <>
+                    <BadgeCheck className="mr-1 h-3 w-3" /> Valid
+                  </>
+                ) : (
+                  <>
+                    <ShieldAlert className="mr-1 h-3 w-3" /> Dicabut
+                  </>
+                )}
+              </Badge>
+              <div className="text-[11px] text-[var(--text-secondary)]">
+                {formatDateTimeId(cert.issued_at)}
+              </div>
+              {cert.revoked_at && (
+                <div className="text-[11px] text-[#DC2626] dark:text-red-300">
+                  Dicabut: {formatDateTimeId(cert.revoked_at)}
+                </div>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        id: "actions",
+        header: "Aksi",
+        enableSorting: false,
+        cell: ({ row }) => {
+          const cert = row.original;
+          return (
+            <div
+              className="flex items-center gap-1.5 whitespace-nowrap"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <Button variant="cta" size="sm" asChild title="Unduh PDF Sertifikat">
+                <a href={cert.pdf_url} target="_blank" rel="noreferrer">
+                  <Download className="h-3.5 w-3.5" /> PDF
+                </a>
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                title="Lihat QR verifikasi"
+                onClick={() => setQrCertificate(cert)}
+              >
+                <QrCode className="h-3.5 w-3.5" /> QR
+              </Button>
+              <Button variant="outline" size="sm" asChild title="Buka halaman verifikasi publik">
+                <Link
+                  href={`/verify/${encodeURIComponent(cert.verification_code)}`}
+                  target="_blank"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </Link>
+              </Button>
+              {canManage ? (
+                <Button
+                  variant={cert.is_valid ? "destructive" : "outline"}
+                  size="sm"
+                  disabled={!cert.is_valid}
+                  title={cert.is_valid ? "Cabut sertifikat" : "Sudah dicabut"}
+                  onClick={() => {
+                    setRevokeError(null);
+                    setRevokeTarget(cert);
+                  }}
+                >
+                  <Ban className="h-3.5 w-3.5" /> {cert.is_valid ? "Cabut" : "Dicabut"}
+                </Button>
+              ) : (
+                <Button variant="outline" size="sm" asChild title="Riwayat Ujian CBT">
+                  <Link href={examHref}>
+                    <FileText className="h-3.5 w-3.5" /> Riwayat
+                  </Link>
+                </Button>
+              )}
+            </div>
+          );
+        },
+      },
+    );
+
+    return cols;
+  }, [canManage, examHref, handleCopyCode]);
+
+  return (
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
         <ShieldCheck className="h-4 w-4 text-[#159B79]" />
         {canManage ? (
@@ -206,88 +380,96 @@ export function CertificatesPanel({ canManage }: CertificatesPanelProps) {
         </div>
       )}
 
-      {isLoading ? (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <Card key={i} className="space-y-3 p-5">
-              <Skeleton className="h-5 w-28" />
-              <Skeleton className="h-6 w-3/4" />
-              <Skeleton className="h-14 w-full" />
-              <Skeleton className="h-9 w-full" />
-            </Card>
-          ))}
-        </div>
-      ) : certificates.length === 0 ? (
-        <Card className="p-10 text-center">
-          <Award className="mx-auto h-12 w-12 text-[var(--text-muted)]" />
-          <h3 className="mt-3 text-base font-bold text-[var(--text-primary)]">
-            {canManage ? "Belum ada sertifikat terbit" : "Belum ada e-sertifikat"}
-          </h3>
-          <p className="mx-auto mt-1 max-w-md text-sm text-[var(--text-muted)]">
-            {search || statusFilter !== "all"
-              ? "Tidak ada sertifikat yang cocok dengan filter pencarian Anda."
-              : canManage
-                ? "Sertifikat akan terbit otomatis saat peserta lulus CBT atau menyelesaikan course, atau dapat diterbitkan manual."
-                : "Selesaikan course atau lulus ujian CBT untuk memperoleh e-sertifikat ber-QR verifikasi."}
-          </p>
-          <div className="mt-4 flex flex-wrap justify-center gap-2">
-            {canManage && (
+      <DataTable
+        columns={columns}
+        data={certificates}
+        meta={meta}
+        isLoading={isLoading}
+        isError={isError}
+        onRetry={() => refetch()}
+        onRowClick={(cert) => setQrCertificate(cert)}
+        searchPlaceholder={
+          canManage
+            ? "Cari nomor sertifikat, kode verifikasi, judul, atau nama peserta..."
+            : "Cari nomor sertifikat, kode verifikasi, atau judul..."
+        }
+        searchValue={search}
+        onSearchChange={(val) => {
+          setSearch(val);
+          setPage(1);
+        }}
+        filterLabel="Status"
+        filterValue={statusFilter}
+        onFilterChange={(val) => {
+          setStatusFilter(val);
+          setPage(1);
+        }}
+        filterOptions={[
+          { label: "Semua Status", value: "all" },
+          { label: "Aktif / Valid", value: "valid" },
+          { label: "Dicabut", value: "revoked" },
+        ]}
+        toolbarExtra={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
+              <RefreshCw className={`h-3.5 w-3.5 ${isFetching ? "animate-spin" : ""}`} />
+              Muat Ulang
+            </Button>
+            {canManage ? (
               <Button variant="cta" size="sm" onClick={openIssueDialog}>
-                <Plus className="h-4 w-4" /> Terbitkan Sertifikat Manual
+                <Plus className="h-3.5 w-3.5" /> Terbitkan Manual
               </Button>
-            )}
-            {!canManage && (
+            ) : (
               <Button variant="cta" size="sm" asChild>
-                <Link href="/exam">
-                  <GraduationCap className="h-4 w-4" /> Buka Katalog CBT
+                <Link href={examHref}>
+                  <GraduationCap className="h-3.5 w-3.5" /> Katalog CBT
                 </Link>
               </Button>
             )}
           </div>
-        </Card>
-      ) : (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {certificates.map((cert) => (
-            <CertificateCard
-              key={cert.id}
-              certificate={cert}
-              canManage={canManage}
-              onShowQr={() => setQrCertificate(cert)}
-              onCopyCode={() => void handleCopyCode(cert.verification_code)}
-              onRequestRevoke={() => {
-                setRevokeError(null);
-                setRevokeTarget(cert);
-              }}
-            />
-          ))}
-        </div>
-      )}
-
-      {meta && meta.total_pages > 1 && (
-        <div className="flex items-center justify-between text-sm">
-          <span className="text-xs text-[var(--text-muted)]">
-            Halaman {meta.page} dari {meta.total_pages} • Total {meta.total} sertifikat
-          </span>
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-            >
-              Sebelumnya
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={page >= meta.total_pages}
-              onClick={() => setPage((p) => p + 1)}
-            >
-              Berikutnya
-            </Button>
-          </div>
-        </div>
-      )}
+        }
+        page={page}
+        onPageChange={setPage}
+        exportFilename={canManage ? "genmatika-e-sertifikat.csv" : undefined}
+        exportHeaders={
+          canManage
+            ? [
+                "No. Sertifikat",
+                "Judul",
+                "Penerima",
+                "Course",
+                "Ujian",
+                "Skor",
+                "Kode Verifikasi",
+                "Status",
+                "Tanggal Terbit",
+              ]
+            : undefined
+        }
+        exportRowMapper={
+          canManage
+            ? (cert) => [
+                cert.certificate_number,
+                cert.title,
+                cert.user_name,
+                cert.course_title || "",
+                cert.exam_title || "",
+                cert.score !== null && cert.score !== undefined ? formatScore(cert.score) : "",
+                cert.verification_code,
+                cert.is_valid ? "Valid" : "Dicabut",
+                formatDateTimeId(cert.issued_at),
+              ]
+            : undefined
+        }
+        emptyTitle={canManage ? "Belum ada sertifikat terbit" : "Belum ada e-sertifikat"}
+        emptyDescription={
+          search || statusFilter !== "all"
+            ? "Tidak ada sertifikat yang cocok dengan filter pencarian Anda."
+            : canManage
+              ? "Sertifikat akan terbit otomatis saat peserta lulus CBT atau menyelesaikan course, atau dapat diterbitkan manual."
+              : "Selesaikan course atau lulus ujian CBT untuk memperoleh e-sertifikat ber-QR verifikasi."
+        }
+      />
 
       {/* QR Preview Dialog */}
       <Dialog open={Boolean(qrCertificate)} onOpenChange={(open) => !open && setQrCertificate(null)}>
@@ -435,170 +617,6 @@ export function CertificatesPanel({ canManage }: CertificatesPanelProps) {
         </DialogContent>
       </Dialog>
     </div>
-  );
-}
-
-function CertificateCard({
-  certificate,
-  canManage,
-  onShowQr,
-  onCopyCode,
-  onRequestRevoke,
-}: {
-  certificate: CertificateItem;
-  canManage: boolean;
-  onShowQr: () => void;
-  onCopyCode: () => void;
-  onRequestRevoke: () => void;
-}) {
-  return (
-    <Card className="flex flex-col overflow-hidden">
-      <CardContent className="flex flex-1 flex-col p-5">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant={certificate.is_valid ? "success" : "danger"}>
-              {certificate.is_valid ? (
-                <>
-                  <BadgeCheck className="mr-1 h-3 w-3" /> Valid
-                </>
-              ) : (
-                <>
-                  <ShieldAlert className="mr-1 h-3 w-3" /> Dicabut
-                </>
-              )}
-            </Badge>
-            <Badge variant="outline" className="font-mono">
-              {certificate.certificate_number}
-            </Badge>
-          </div>
-          <button
-            type="button"
-            onClick={onShowQr}
-            title="Lihat QR verifikasi"
-            className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded border border-[var(--border-subtle)] bg-white p-1 transition-transform hover:scale-105"
-          >
-            <img
-              src={certificate.qr_svg_url}
-              alt={`QR ${certificate.verification_code}`}
-              className="h-full w-full object-contain"
-            />
-          </button>
-        </div>
-
-        <div className="mt-3 flex items-center gap-2 text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
-          <Award className="h-3.5 w-3.5 text-[#D4A017]" /> E-Sertifikat Kompetensi
-        </div>
-        <h3 className="mt-1 text-base leading-snug font-bold text-[var(--text-primary)]">
-          {certificate.title}
-        </h3>
-        <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[var(--text-muted)]">
-          {certificate.description || "Sertifikat kompetensi resmi GENMATIKA."}
-        </p>
-
-        <div className="mt-3 space-y-1.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-page)] p-3 text-xs">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[var(--text-muted)]">Penerima</span>
-            <span className="max-w-[65%] truncate text-right font-semibold text-[var(--text-primary)]">
-              {certificate.user_name}
-            </span>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[var(--text-muted)]">Kode Verifikasi</span>
-            <span className="inline-flex items-center gap-1">
-              <Link
-                href={`/verify/${encodeURIComponent(certificate.verification_code)}`}
-                target="_blank"
-                className="font-mono text-[11px] font-semibold text-[#1688D4] hover:underline"
-              >
-                {certificate.verification_code}
-              </Link>
-              <button
-                type="button"
-                onClick={onCopyCode}
-                title="Salin kode verifikasi"
-                className="rounded p-0.5 text-[var(--text-muted)] hover:bg-slate-200/70 hover:text-[var(--text-primary)] dark:hover:bg-slate-800"
-              >
-                <Copy className="h-3 w-3" />
-              </button>
-            </span>
-          </div>
-          {certificate.course_title && (
-            <div className="flex items-center justify-between gap-2">
-              <span className="shrink-0 text-[var(--text-muted)]">Course</span>
-              <span className="max-w-[65%] truncate text-right text-[var(--text-secondary)]">
-                {certificate.course_title}
-              </span>
-            </div>
-          )}
-          {certificate.exam_title && (
-            <div className="flex items-center justify-between gap-2">
-              <span className="shrink-0 text-[var(--text-muted)]">Ujian</span>
-              <span className="max-w-[65%] truncate text-right text-[var(--text-secondary)]">
-                {certificate.exam_title}
-              </span>
-            </div>
-          )}
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[var(--text-muted)]">Skor</span>
-            <span className="font-semibold text-[var(--text-primary)]">
-              {certificate.score !== null && certificate.score !== undefined
-                ? formatScore(certificate.score)
-                : "—"}
-            </span>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1 text-[var(--text-muted)]">
-              <CalendarDays className="h-3 w-3" /> Terbit
-            </span>
-            <span className="text-[var(--text-secondary)]">
-              {formatDateTimeId(certificate.issued_at)}
-            </span>
-          </div>
-          {certificate.revoked_at && (
-            <div className="flex items-center justify-between gap-2 text-red-600 dark:text-red-300">
-              <span className="text-[var(--text-muted)]">Dicabut</span>
-              <span>{formatDateTimeId(certificate.revoked_at)}</span>
-            </div>
-          )}
-        </div>
-
-        <div className="mt-4 flex-1" />
-        <div className="mt-4 grid grid-cols-2 gap-2 border-t border-[var(--border-subtle)] pt-3.5">
-          <Button variant="cta" size="sm" asChild>
-            <a href={certificate.pdf_url} target="_blank" rel="noreferrer">
-              <Download className="h-3.5 w-3.5" /> Unduh PDF
-            </a>
-          </Button>
-          <Button variant="outline" size="sm" asChild>
-            <Link
-              href={`/verify/${encodeURIComponent(certificate.verification_code)}`}
-              target="_blank"
-            >
-              <ExternalLink className="h-3.5 w-3.5" /> Verifikasi
-            </Link>
-          </Button>
-          <Button variant="subtle" size="sm" onClick={onShowQr}>
-            <QrCode className="h-3.5 w-3.5" /> Lihat QR
-          </Button>
-          {canManage ? (
-            <Button
-              variant={certificate.is_valid ? "destructive" : "outline"}
-              size="sm"
-              onClick={onRequestRevoke}
-              disabled={!certificate.is_valid}
-            >
-              <Ban className="h-3.5 w-3.5" /> {certificate.is_valid ? "Cabut" : "Dicabut"}
-            </Button>
-          ) : (
-            <Button variant="outline" size="sm" asChild>
-              <Link href="/exam">
-                <FileText className="h-3.5 w-3.5" /> Riwayat Ujian
-              </Link>
-            </Button>
-          )}
-        </div>
-      </CardContent>
-    </Card>
   );
 }
 

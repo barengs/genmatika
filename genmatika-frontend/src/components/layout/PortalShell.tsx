@@ -23,6 +23,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { WorkspaceSwitcher } from "@/components/layout/WorkspaceSwitcher";
+import { PagePlaceholder } from "@/components/ui/page-placeholder";
 import { resolveMenuIcon } from "@/lib/menu-icons";
 import { cn, getInitials } from "@/lib/utils";
 import { notify } from "@/lib/notify";
@@ -35,7 +36,9 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
   const theme = useAppSelector((s) => s.ui.theme);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const { data: menusRes } = useGetMyMenusQuery(undefined, { skip: !user });
+  const { data: menusRes, isLoading: menusLoading } = useGetMyMenusQuery(undefined, {
+    skip: !user,
+  });
   const [logoutMutation] = useLogoutMutation();
 
   useEffect(() => {
@@ -80,28 +83,35 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
             </Link>
 
             <nav className="hidden items-center gap-1 lg:flex" aria-label="Navigasi Portal">
-              {portalMenus.map((item) => {
-                const Icon = resolveMenuIcon(item.icon);
-                const active =
-                  item.href === "/portal"
-                    ? pathname === "/portal"
-                    : pathname === item.href || pathname.startsWith(`${item.href}/`);
-                return (
-                  <Link
-                    key={item.code}
-                    href={item.href}
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-semibold transition-colors",
-                      active
-                        ? "bg-[#0B2857] text-white"
-                        : "text-[var(--text-secondary)] hover:bg-slate-100 hover:text-[var(--text-primary)] dark:hover:bg-slate-800",
-                    )}
-                  >
-                    <Icon className="h-3.5 w-3.5" />
-                    <span>{item.label}</span>
-                  </Link>
-                );
-              })}
+              {menusLoading && portalMenus.length === 0
+                ? Array.from({ length: 4 }).map((_, i) => (
+                    <div
+                      key={i}
+                      className="h-7 w-20 animate-pulse rounded bg-slate-200 dark:bg-slate-800"
+                    />
+                  ))
+                : portalMenus.map((item) => {
+                    const Icon = resolveMenuIcon(item.icon);
+                    const active =
+                      item.href === "/portal"
+                        ? pathname === "/portal"
+                        : pathname === item.href || pathname.startsWith(`${item.href}/`);
+                    return (
+                      <Link
+                        key={item.code}
+                        href={item.href}
+                        className={cn(
+                          "inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-semibold transition-colors",
+                          active
+                            ? "bg-[#0B2857] text-white"
+                            : "text-[var(--text-secondary)] hover:bg-slate-100 hover:text-[var(--text-primary)] dark:hover:bg-slate-800",
+                        )}
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                        <span>{item.label}</span>
+                      </Link>
+                    );
+                  })}
             </nav>
           </div>
 
@@ -194,7 +204,18 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
         )}
       </header>
 
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">{children}</main>
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">
+        {!hydrated || !isAuthenticated ? (
+          <PagePlaceholder
+            variant="portal"
+            title={
+              !hydrated ? "Memverifikasi sesi pengguna..." : "Mengalihkan ke halaman masuk..."
+            }
+          />
+        ) : (
+          children
+        )}
+      </main>
 
       <footer className="border-t border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-4 text-xs text-[var(--text-muted)]">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 sm:flex-row sm:px-2">

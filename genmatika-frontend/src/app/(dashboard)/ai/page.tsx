@@ -16,13 +16,16 @@ import { EssayGraderPanel } from "@/components/ai/EssayGraderPanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { SectionPlaceholder } from "@/components/ui/page-placeholder";
 import {
   useGetAiQuotaQuery,
   useGetAiUsageQuery,
   useGetCoursesQuery,
   useReindexKnowledgeMutation,
 } from "@/store/api/baseApi";
-import { useAppSelector } from "@/store";
+import { useAppDispatch, useAppSelector } from "@/store";
+import { ACCESS_TOKEN_STORAGE_KEY, refreshAuthSession } from "@/lib/auth-session";
 import type { AiChatResponse, AiSource } from "@/lib/types";
 import { formatShortDate } from "@/lib/utils";
 import { getApiErrorMessage } from "@/lib/api-error";
@@ -36,6 +39,7 @@ interface Message {
 }
 
 export default function AiAssistantPage() {
+  const dispatch = useAppDispatch();
   const token = useAppSelector((s) => s.auth.accessToken);
   const roles = useAppSelector((s) => s.auth.user?.roles ?? []);
   const canReindex =
@@ -57,8 +61,8 @@ export default function AiAssistantPage() {
   const endRef = useRef<HTMLDivElement>(null);
 
   const { data: coursesRes } = useGetCoursesQuery();
-  const { data: quotaRes } = useGetAiQuotaQuery();
-  const { data: usageRes } = useGetAiUsageQuery({ limit: 10 });
+  const { data: quotaRes, isLoading: quotaLoading } = useGetAiQuotaQuery();
+  const { data: usageRes, isLoading: usageLoading } = useGetAiUsageQuery({ limit: 10 });
   const [reindex, { isLoading: reindexing }] = useReindexKnowledgeMutation();
 
   useEffect(() => {
@@ -74,14 +78,28 @@ export default function AiAssistantPage() {
     setInput("");
 
     try {
-      const response = await fetch("/api/v1/ai/chat/stream", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({ message: text, course_id: courseId || undefined }),
-      });
+      const makeStreamRequest = (bearer?: string | null) =>
+        fetch("/api/v1/ai/chat/stream", {
+          method: "POST",
+          credentials: "include",
+          headers: {
+            "Content-Type": "application/json",
+            ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
+          },
+          body: JSON.stringify({ message: text, course_id: courseId || undefined }),
+        });
+
+      const currentToken =
+        token ||
+        (typeof window !== "undefined" ? localStorage.getItem(ACCESS_TOKEN_STORAGE_KEY) : null);
+      let response = await makeStreamRequest(currentToken);
+
+      if (response.status === 401) {
+        const refreshed = await refreshAuthSession(dispatch);
+        if (refreshed.ok) {
+          response = await makeStreamRequest(refreshed.payload.access_token);
+        }
+      }
       if (!response.ok) {
         const payload = await response.json().catch(() => null);
         const friendly = getApiErrorMessage(
@@ -249,7 +267,17 @@ export default function AiAssistantPage() {
                           : "border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)]"
                       }`}
                     >
-                      {message.content || (busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null)}
+                      {message.content ||
+                        (busy ? (
+                          <div className="space-y-2 py-0.5">
+                            <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
+                              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#1688D4]" />
+                              <span>GEN-Bot sedang menyusun jawaban...</span>
+                            </div>
+                            <Skeleton className="h-3 w-48" />
+                            <Skeleton className="h-3 w-32" />
+                          </div>
+                        ) : null)}
                       {message.sources && message.sources.length > 0 && (
                         <div className="mt-3 border-t border-[var(--border-subtle)] pt-2">
                           <div className="mb-1.5 flex items-center gap-1 text-[11px] font-semibold text-[#1688D4]">
@@ -315,22 +343,32 @@ export default function AiAssistantPage() {
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-2 text-xs">
-              <div className="flex items-center justify-between rounded bg-slate-50 p-2.5 dark:bg-slate-800/50">
-                <span className="text-[var(--text-secondary)]">Batas harian</span>
-                <span className="font-semibold text-[var(--text-primary)]">
-                  {quota?.daily_limit_per_user ?? "-"} interaksi
-                </span>
-              </div>
-              <div className="flex items-center justify-between rounded bg-slate-50 p-2.5 dark:bg-slate-800/50">
-                <span className="text-[var(--text-secondary)]">Anggaran bulanan</span>
-                <span className="font-semibold text-[var(--text-primary)]">
-                  ${quota?.monthly_budget_usd?.toFixed(2) ?? "-"}
-                </span>
-              </div>
-              <div className="flex items-center justify-between rounded bg-slate-50 p-2.5 dark:bg-slate-800/50">
-                <span className="text-[var(--text-secondary)]">Backend kuota</span>
-                <Badge variant="info">{quota?.provider ?? "-"}</Badge>
-              </div>
+              {quotaLoading ? (
+                <div className="space-y-2" role="status" aria-live="polite">
+                  <Skeleton className="h-9 w-full" />
+                  <Skeleton className="h-9 w-full" />
+                  <Skeleton className="h-9 w-full" />
+                </div>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between rounded bg-slate-50 p-2.5 dark:bg-slate-800/50">
+                    <span className="text-[var(--text-secondary)]">Batas harian</span>
+                    <span className="font-semibold text-[var(--text-primary)]">
+                      {quota?.daily_limit_per_user ?? "-"} interaksi
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between rounded bg-slate-50 p-2.5 dark:bg-slate-800/50">
+                    <span className="text-[var(--text-secondary)]">Anggaran bulanan</span>
+                    <span className="font-semibold text-[var(--text-primary)]">
+                      ${quota?.monthly_budget_usd?.toFixed(2) ?? "-"}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between rounded bg-slate-50 p-2.5 dark:bg-slate-800/50">
+                    <span className="text-[var(--text-secondary)]">Backend kuota</span>
+                    <Badge variant="info">{quota?.provider ?? "-"}</Badge>
+                  </div>
+                </>
+              )}
               <p className="rounded border border-[var(--border-subtle)] bg-slate-50 p-2.5 leading-relaxed text-[var(--text-secondary)] dark:bg-slate-800/50">
                 Nama, email, telepon, NISN, dan nama sekolah disamarkan otomatis sebelum dikirim ke penyedia AI.
               </p>
@@ -365,8 +403,12 @@ export default function AiAssistantPage() {
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-2">
-              {usage.length === 0 && <p className="text-xs text-[var(--text-muted)]">Belum ada aktivitas AI.</p>}
-              {usage.map((log) => (
+              {usageLoading ? (
+                <SectionPlaceholder layout="list" rows={3} label="Memuat audit pemakaian AI..." />
+              ) : usage.length === 0 ? (
+                <p className="text-xs text-[var(--text-muted)]">Belum ada aktivitas AI.</p>
+              ) : null}
+              {!usageLoading && usage.map((log) => (
                 <div key={log.id} className="rounded border border-[var(--border-subtle)] p-2.5 text-[11px]">
                   <div className="flex items-center justify-between gap-2">
                     <Badge variant={log.status === "success" ? "success" : "warning"}>{log.status}</Badge>

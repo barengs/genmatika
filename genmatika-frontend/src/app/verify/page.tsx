@@ -1,20 +1,31 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, BadgeCheck, QrCode, Search, ShieldCheck } from "lucide-react";
+import { ArrowLeft, BadgeCheck, Loader2, QrCode, Search, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { useAppDispatch } from "@/store";
+import { setPendingSubmitLabel } from "@/store/slices/uiSlice";
 import { notify } from "@/lib/notify";
 
 export default function PublicCertificateVerifyIndexPage() {
   const router = useRouter();
+  const dispatch = useAppDispatch();
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      dispatch(setPendingSubmitLabel(null));
+    };
+  }, [dispatch]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     const trimmed = code.trim();
     if (!trimmed) {
       const msg = "Masukkan kode verifikasi yang tertera pada sertifikat.";
@@ -23,6 +34,8 @@ export default function PublicCertificateVerifyIndexPage() {
       return;
     }
     setError(null);
+    setSubmitting(true);
+    dispatch(setPendingSubmitLabel("Memeriksa keaslian e-sertifikat..."));
     router.push(`/verify/${encodeURIComponent(trimmed)}`);
   };
 
@@ -72,11 +85,20 @@ export default function PublicCertificateVerifyIndexPage() {
                     }}
                     placeholder="Contoh: GM-CERT-XXXXXX"
                     aria-label="Kode verifikasi sertifikat"
-                    className="h-11 w-full rounded border border-slate-200 bg-white pr-3 pl-9 font-mono text-sm text-slate-800 placeholder:font-sans placeholder:text-slate-400 focus:ring-2 focus:ring-[#1688D4] focus:outline-none"
+                    disabled={submitting}
+                    className="h-11 w-full rounded border border-slate-200 bg-white pr-3 pl-9 font-mono text-sm text-slate-800 placeholder:font-sans placeholder:text-slate-400 focus:ring-2 focus:ring-[#1688D4] focus:outline-none disabled:opacity-60"
                   />
                 </div>
-                <Button type="submit" variant="cta" className="h-11 px-5">
-                  <Search className="h-4 w-4" /> Verifikasi
+                <Button type="submit" variant="cta" className="h-11 px-5" disabled={submitting}>
+                  {submitting ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" /> Memeriksa...
+                    </>
+                  ) : (
+                    <>
+                      <Search className="h-4 w-4" /> Verifikasi
+                    </>
+                  )}
                 </Button>
               </form>
               {error && <p className="mt-2 text-xs font-medium text-red-600">{error}</p>}

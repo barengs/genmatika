@@ -1,4 +1,10 @@
-import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
+import {
+  createApi,
+  fetchBaseQuery,
+  type BaseQueryFn,
+  type FetchArgs,
+  type FetchBaseQueryError,
+} from "@reduxjs/toolkit/query/react";
 import type {
   Achievement,
   AlumniPortfolio,
@@ -23,6 +29,7 @@ import type {
   ArticleListItem,
   AssessmentStart,
   AssessmentType,
+  AssignmentItem,
   AuthPayload,
   CareerReference,
   CareerResult,
@@ -39,6 +46,7 @@ import type {
   CourseDetail,
   CourseListItem,
   CourseModuleItem,
+  CourseQuizManageItem,
   CreateCareerReferenceRequest,
   CreateChallengeRequest,
   CreateClassRequest,
@@ -72,6 +80,7 @@ import type {
   Motivation,
   MyMenuItem,
   NewsCategory,
+  NewsTag,
   PublicCertificateVerification,
   QuestionItem,
   QuizAttemptResult,
@@ -97,10 +106,16 @@ import type {
   UpdateRbacRoleRequest,
   UpdateRoleMatrixRequest,
   UpdateUserRolesRequest,
+  UploadedImage,
   UpsertAlumniProfileRequest,
   UpsertArticleRequest,
+  UpsertAssignmentRequest,
+  UpsertCourseRequest,
+  UpsertLessonRequest,
+  UpsertModuleRequest,
   UpsertNewsCategoryRequest,
   UpsertPortfolioRequest,
+  UpsertQuizRequest,
   UpsertQuoteRequest,
   UpsertRbacMenuRequest,
   UpsertStoryRequest,
@@ -109,8 +124,14 @@ import type {
   UserProfile,
   UserRolesResult,
 } from "@/lib/types";
-import type { RootState } from "@/store";
+import type { AppDispatch, RootState } from "@/store";
 import { clearCredentials, setCredentials } from "@/store/slices/authSlice";
+import {
+  ACCESS_TOKEN_STORAGE_KEY,
+  notifySessionExpiredOnce,
+  refreshAuthSession,
+  touchUserActivity,
+} from "@/lib/auth-session";
 
 const buildQueryString = (params?: TableQueryParams): string => {
   if (!params) return "";
@@ -150,22 +171,70 @@ const buildQueryString = (params?: TableQueryParams): string => {
   return qs ? `?${qs}` : "";
 };
 
+const rawBaseQuery = fetchBaseQuery({
+  baseUrl: "/api/v1",
+  credentials: "include",
+  prepareHeaders: (headers, { getState }) => {
+    const state = getState() as RootState;
+    const token =
+      state.auth.accessToken ||
+      (typeof window !== "undefined" ? localStorage.getItem(ACCESS_TOKEN_STORAGE_KEY) : null);
+    if (token) {
+      headers.set("Authorization", `Bearer ${token}`);
+    }
+    return headers;
+  },
+});
+
+const AUTH_BYPASS_PREFIXES = [
+  "/auth/login",
+  "/auth/register",
+  "/auth/refresh",
+  "/auth/logout",
+];
+
+const baseQueryWithReauth: BaseQueryFn<
+  string | FetchArgs,
+  unknown,
+  FetchBaseQueryError
+> = async (args, api, extraOptions) => {
+  let result = await rawBaseQuery(args, api, extraOptions);
+
+  if (!result.error) {
+    touchUserActivity();
+    return result;
+  }
+
+  const reqUrl = typeof args === "string" ? args : args.url;
+  const shouldAttemptRefresh =
+    result.error.status === 401 &&
+    !AUTH_BYPASS_PREFIXES.some((prefix) => reqUrl.startsWith(prefix));
+
+  if (shouldAttemptRefresh) {
+    const refresh = await refreshAuthSession(api.dispatch as AppDispatch);
+    if (refresh.ok) {
+      result = await rawBaseQuery(args, api, extraOptions);
+      if (!result.error) {
+        touchUserActivity();
+      }
+    } else if (refresh.unauthorized) {
+      const wasAuthenticated = (api.getState() as RootState).auth.isAuthenticated;
+      if (typeof window !== "undefined") {
+        localStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
+      }
+      api.dispatch(clearCredentials());
+      if (wasAuthenticated) {
+        notifySessionExpiredOnce();
+      }
+    }
+  }
+
+  return result;
+};
+
 export const baseApi = createApi({
   reducerPath: "genmatikaApi",
-  baseQuery: fetchBaseQuery({
-    baseUrl: "/api/v1",
-    credentials: "include",
-    prepareHeaders: (headers, { getState }) => {
-      const state = getState() as RootState;
-      const token =
-        state.auth.accessToken ||
-        (typeof window !== "undefined" ? localStorage.getItem("genmatika_access_token") : null);
-      if (token) {
-        headers.set("Authorization", `Bearer ${token}`);
-      }
-      return headers;
-    },
-  }),
+  baseQuery: baseQueryWithReauth,
   tagTypes: [
     "Auth",
     "Dashboard",
@@ -371,6 +440,21 @@ export const baseApi = createApi({
       query: (id) => ({ url: `/news/categories/${id}`, method: "DELETE" }),
       invalidatesTags: ["News"],
     }),
+    getNewsTags: builder.query<ApiResponse<NewsTag[]>, void>({
+      query: () => "/news/tags",
+      providesTags: ["News"],
+    }),
+    getArticleById: builder.query<ApiResponse<ArticleDetail>, string>({
+      query: (id) => `/news/articles/${id}`,
+      providesTags: ["News"],
+    }),
+    uploadNewsThumbnail: builder.mutation<ApiResponse<UploadedImage>, FormData>({
+      query: (formData) => ({
+        url: "/news/upload-thumbnail",
+        method: "POST",
+        body: formData,
+      }),
+    }),
     getNews: builder.query<ApiResponse<ArticleListItem[]>, TableQueryParams | void>({
       query: (params) => `/news${buildQueryString(params || undefined)}`,
       providesTags: ["News"],
@@ -456,18 +540,19 @@ export const baseApi = createApi({
       query: (params) => `/courses${buildQueryString(params || undefined)}`,
       providesTags: ["Courses"],
     }),
-    createCourse: builder.mutation<
-      ApiResponse<CourseDetail>,
-      {
-        title: string;
-        category_id?: string;
-        description?: string;
-        level?: string;
-        duration_hours?: number;
-        passing_score?: number;
-      }
-    >({
+    createCourse: builder.mutation<ApiResponse<CourseDetail>, UpsertCourseRequest>({
       query: (body) => ({ url: "/courses", method: "POST", body }),
+      invalidatesTags: ["Courses", "Dashboard"],
+    }),
+    updateCourse: builder.mutation<
+      ApiResponse<CourseDetail>,
+      { id: string; body: UpsertCourseRequest }
+    >({
+      query: ({ id, body }) => ({ url: `/courses/manage/${id}`, method: "PUT", body }),
+      invalidatesTags: ["Courses", "Dashboard"],
+    }),
+    deleteCourse: builder.mutation<ApiResponse<{ deleted: boolean }>, string>({
+      query: (id) => ({ url: `/courses/manage/${id}`, method: "DELETE" }),
       invalidatesTags: ["Courses", "Dashboard"],
     }),
     getCourseDetail: builder.query<ApiResponse<CourseDetail>, string>({
@@ -485,25 +570,85 @@ export const baseApi = createApi({
       }),
       invalidatesTags: ["Courses"],
     }),
+    updateModule: builder.mutation<
+      ApiResponse<CourseModuleItem>,
+      { id: string; body: UpsertModuleRequest }
+    >({
+      query: ({ id, body }) => ({ url: `/modules/${id}`, method: "PUT", body }),
+      invalidatesTags: ["Courses"],
+    }),
+    deleteModule: builder.mutation<ApiResponse<{ deleted: boolean }>, string>({
+      query: (id) => ({ url: `/modules/${id}`, method: "DELETE" }),
+      invalidatesTags: ["Courses"],
+    }),
     createLesson: builder.mutation<
       ApiResponse<LessonItem>,
-      {
-        moduleId: string;
-        title: string;
-        lesson_type: string;
-        content_markdown?: string;
-        video_url?: string;
-        pdf_url?: string;
-        live_meeting_url?: string;
-        duration_minutes?: number;
-        order_index?: number;
-      }
+      { moduleId: string } & UpsertLessonRequest
     >({
       query: ({ moduleId, ...body }) => ({
         url: `/modules/${moduleId}/lessons`,
         method: "POST",
         body,
       }),
+      invalidatesTags: ["Courses"],
+    }),
+    updateLesson: builder.mutation<
+      ApiResponse<LessonItem>,
+      { id: string; body: UpsertLessonRequest }
+    >({
+      query: ({ id, body }) => ({ url: `/lessons/${id}`, method: "PUT", body }),
+      invalidatesTags: ["Courses"],
+    }),
+    deleteLesson: builder.mutation<ApiResponse<{ deleted: boolean }>, string>({
+      query: (id) => ({ url: `/lessons/${id}`, method: "DELETE" }),
+      invalidatesTags: ["Courses"],
+    }),
+    createAssignment: builder.mutation<
+      ApiResponse<AssignmentItem>,
+      { courseId: string; body: UpsertAssignmentRequest }
+    >({
+      query: ({ courseId, body }) => ({
+        url: `/courses/${courseId}/assignments`,
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Courses"],
+    }),
+    updateAssignment: builder.mutation<
+      ApiResponse<AssignmentItem>,
+      { id: string; body: UpsertAssignmentRequest }
+    >({
+      query: ({ id, body }) => ({ url: `/assignments/${id}`, method: "PUT", body }),
+      invalidatesTags: ["Courses"],
+    }),
+    deleteAssignment: builder.mutation<ApiResponse<{ deleted: boolean }>, string>({
+      query: (id) => ({ url: `/assignments/${id}`, method: "DELETE" }),
+      invalidatesTags: ["Courses"],
+    }),
+    getQuizManage: builder.query<ApiResponse<CourseQuizManageItem>, string>({
+      query: (id) => `/quizzes/${id}/manage`,
+      providesTags: ["Courses"],
+    }),
+    createQuiz: builder.mutation<
+      ApiResponse<CourseQuizManageItem>,
+      { courseId: string; body: UpsertQuizRequest }
+    >({
+      query: ({ courseId, body }) => ({
+        url: `/courses/${courseId}/quizzes`,
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Courses"],
+    }),
+    updateQuiz: builder.mutation<
+      ApiResponse<CourseQuizManageItem>,
+      { id: string; body: UpsertQuizRequest }
+    >({
+      query: ({ id, body }) => ({ url: `/quizzes/${id}`, method: "PUT", body }),
+      invalidatesTags: ["Courses"],
+    }),
+    deleteQuiz: builder.mutation<ApiResponse<{ deleted: boolean }>, string>({
+      query: (id) => ({ url: `/quizzes/${id}`, method: "DELETE" }),
       invalidatesTags: ["Courses"],
     }),
     enrollCourse: builder.mutation<ApiResponse<unknown>, string>({
@@ -1065,6 +1210,9 @@ export const {
   useCreateNewsCategoryMutation,
   useUpdateNewsCategoryMutation,
   useDeleteNewsCategoryMutation,
+  useGetNewsTagsQuery,
+  useGetArticleByIdQuery,
+  useUploadNewsThumbnailMutation,
   useGetNewsQuery,
   useGetArticleBySlugQuery,
   useLazyGetArticleBySlugQuery,
@@ -1089,6 +1237,19 @@ export const {
   useUpdateLessonProgressMutation,
   useGetDiscussionsQuery,
   useCreateDiscussionMutation,
+  useUpdateCourseMutation,
+  useDeleteCourseMutation,
+  useUpdateModuleMutation,
+  useDeleteModuleMutation,
+  useUpdateLessonMutation,
+  useDeleteLessonMutation,
+  useCreateAssignmentMutation,
+  useUpdateAssignmentMutation,
+  useDeleteAssignmentMutation,
+  useGetQuizManageQuery,
+  useCreateQuizMutation,
+  useUpdateQuizMutation,
+  useDeleteQuizMutation,
   useSubmitAssignmentMutation,
   useGetAssignmentSubmissionsQuery,
   useGradeSubmissionMutation,

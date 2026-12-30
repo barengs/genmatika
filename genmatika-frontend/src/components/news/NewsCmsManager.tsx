@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import type { ColumnDef } from "@tanstack/react-table";
 import {
   Calendar,
@@ -12,6 +13,7 @@ import {
   Flag,
   FolderKanban,
   Heart,
+  Image as ImageIcon,
   Loader2,
   MessageSquare,
   Newspaper,
@@ -24,6 +26,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { SectionPlaceholder } from "@/components/ui/page-placeholder";
 import {
   Dialog,
   DialogContent,
@@ -32,7 +36,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
-  useCreateArticleMutation,
   useCreateEventMutation,
   useCreateNewsCategoryMutation,
   useDeleteArticleMutation,
@@ -43,9 +46,7 @@ import {
   useGetNewsCategoriesQuery,
   useGetNewsCommentsCmsQuery,
   useGetNewsQuery,
-  useLazyGetArticleBySlugQuery,
   useModerateNewsCommentMutation,
-  useUpdateArticleMutation,
   useUpdateNewsCategoryMutation,
 } from "@/store/api/baseApi";
 import type { ArticleListItem, NewsCategory } from "@/lib/types";
@@ -71,6 +72,7 @@ const STATUS_BADGE: Record<string, { label: string; variant: "success" | "warnin
 };
 
 export function NewsCmsManager() {
+  const router = useRouter();
   const [tab, setTab] = useState<CmsTab>("articles");
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
@@ -80,22 +82,8 @@ export function NewsCmsManager() {
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [commentStatusFilter, setCommentStatusFilter] = useState("all");
 
-  // Article modal state
-  const [articleModalOpen, setArticleModalOpen] = useState(false);
-  const [editingArticleId, setEditingArticleId] = useState<string | null>(null);
-  const [slugTouched, setSlugTouched] = useState(false);
-  const [loadingArticleDetail, setLoadingArticleDetail] = useState(false);
-  const [artForm, setArtForm] = useState({
-    title: "",
-    slug: "",
-    category_id: "",
-    excerpt: "",
-    content: "",
-    thumbnail_url: "",
-    video_embed_url: "",
-    tagsText: "",
-    status: "draft",
-  });
+  // Delete article confirm modal state
+  const [deleteTarget, setDeleteTarget] = useState<ArticleListItem | null>(null);
 
   // Category modal state
   const [catModalOpen, setCatModalOpen] = useState(false);
@@ -114,7 +102,7 @@ export function NewsCmsManager() {
     registration_url: "https://genmatika.id/daftar",
   });
 
-  const { data: categoriesRes } = useGetNewsCategoriesQuery();
+  const { data: categoriesRes, isLoading: categoriesLoading } = useGetNewsCategoriesQuery();
   const {
     data: newsRes,
     isLoading: newsLoading,
@@ -130,15 +118,12 @@ export function NewsCmsManager() {
     sort_by: sortBy,
     sort_dir: sortDir,
   });
-  const { data: eventsRes } = useGetEventsQuery();
+  const { data: eventsRes, isLoading: eventsLoading } = useGetEventsQuery();
   const { data: commentsRes, isLoading: commentsLoading } = useGetNewsCommentsCmsQuery(
     { status: commentStatusFilter },
     { skip: tab !== "comments" },
   );
 
-  const [fetchArticleDetail] = useLazyGetArticleBySlugQuery();
-  const [createArticle, { isLoading: creatingArt }] = useCreateArticleMutation();
-  const [updateArticle, { isLoading: updatingArt }] = useUpdateArticleMutation();
   const [deleteArticle, { isLoading: deletingArt }] = useDeleteArticleMutation();
 
   const [createCategory, { isLoading: creatingCat }] = useCreateNewsCategoryMutation();
@@ -162,97 +147,12 @@ export function NewsCmsManager() {
     }
   }, [newsError, newsErr]);
 
-  const openCreateArticle = () => {
-    setEditingArticleId(null);
-    setSlugTouched(false);
-    setArtForm({
-      title: "",
-      slug: "",
-      category_id: categories[0]?.id ?? "",
-      excerpt: "",
-      content: "",
-      thumbnail_url: "",
-      video_embed_url: "",
-      tagsText: "AI Literacy, GENMATIKA",
-      status: "draft",
-    });
-    setArticleModalOpen(true);
-  };
-
-  const openEditArticle = async (item: ArticleListItem) => {
-    setEditingArticleId(item.id);
-    setSlugTouched(true);
-    setLoadingArticleDetail(true);
-    setArticleModalOpen(true);
+  const handleConfirmDeleteArticle = async () => {
+    if (!deleteTarget) return;
     try {
-      const res = await fetchArticleDetail(item.slug, false).unwrap();
-      const d = res.data;
-      setArtForm({
-        title: d.title,
-        slug: d.slug,
-        category_id: d.category_id ?? "",
-        excerpt: d.excerpt ?? "",
-        content: d.content ?? "",
-        thumbnail_url: d.thumbnail_url ?? "",
-        video_embed_url: d.video_embed_url ?? "",
-        tagsText: (d.tags ?? []).join(", "),
-        status: d.status,
-      });
-    } catch (err) {
-      notify.error(err, "Gagal memuat detail artikel untuk disunting.");
-      setArticleModalOpen(false);
-    } finally {
-      setLoadingArticleDetail(false);
-    }
-  };
-
-  const handleSaveArticle = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (artForm.title.trim().length < 5) {
-      notify.warning("Judul artikel minimal 5 karakter.");
-      return;
-    }
-    if (artForm.content.trim().length < 20) {
-      notify.warning("Konten artikel minimal 20 karakter.");
-      return;
-    }
-    const payload = {
-      title: artForm.title.trim(),
-      slug: artForm.slug.trim() || undefined,
-      category_id: artForm.category_id || undefined,
-      excerpt: artForm.excerpt.trim() || undefined,
-      content: artForm.content.trim(),
-      thumbnail_url: artForm.thumbnail_url.trim() || undefined,
-      video_embed_url: artForm.video_embed_url.trim() || undefined,
-      status: artForm.status,
-      tags: artForm.tagsText
-        .split(",")
-        .map((t) => t.trim())
-        .filter(Boolean),
-    };
-
-    try {
-      if (editingArticleId) {
-        await updateArticle({ id: editingArticleId, body: payload }).unwrap();
-        notify.success("Artikel berita berhasil diperbarui.");
-      } else {
-        await createArticle(payload).unwrap();
-        notify.success(
-          payload.status === "published"
-            ? "Artikel berhasil dipublikasikan."
-            : "Draf artikel berhasil disimpan.",
-        );
-      }
-      setArticleModalOpen(false);
-    } catch (err) {
-      notify.error(err, "Gagal menyimpan artikel.");
-    }
-  };
-
-  const handleDeleteArticle = async (item: ArticleListItem) => {
-    try {
-      await deleteArticle(item.id).unwrap();
-      notify.success(`Artikel "${item.title}" berhasil dihapus.`);
+      await deleteArticle(deleteTarget.id).unwrap();
+      notify.success(`Artikel "${deleteTarget.title}" berhasil dihapus.`);
+      setDeleteTarget(null);
     } catch (err) {
       notify.error(err, "Gagal menghapus artikel.");
     }
@@ -366,23 +266,36 @@ export function NewsCmsManager() {
         accessorKey: "title",
         header: "Artikel & Slug",
         cell: ({ row }) => (
-          <div className="max-w-md">
-            <div className="font-semibold text-[var(--text-primary)]">{row.original.title}</div>
-            <div className="mt-0.5 font-mono text-[11px] text-[var(--text-muted)]">
-              /news/{row.original.slug}
+          <div className="flex max-w-md items-start gap-3">
+            <div className="mt-0.5 flex h-11 w-16 shrink-0 items-center justify-center overflow-hidden rounded-sm border border-[var(--border-subtle)] bg-slate-100 dark:bg-slate-800">
+              {row.original.thumbnail_url ? (
+                <img
+                  src={row.original.thumbnail_url}
+                  alt={row.original.title}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <ImageIcon className="h-4 w-4 text-[var(--text-muted)]" />
+              )}
             </div>
-            {row.original.tags.length > 0 && (
-              <div className="mt-1 flex flex-wrap gap-1">
-                {row.original.tags.slice(0, 3).map((tag) => (
-                  <span
-                    key={tag}
-                    className="rounded-sm bg-slate-100 px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)] dark:bg-slate-800"
-                  >
-                    #{tag}
-                  </span>
-                ))}
+            <div className="min-w-0">
+              <div className="font-semibold text-[var(--text-primary)]">{row.original.title}</div>
+              <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--text-muted)]">
+                /news/{row.original.slug}
               </div>
-            )}
+              {row.original.tags.length > 0 && (
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {row.original.tags.slice(0, 3).map((tag) => (
+                    <span
+                      key={tag}
+                      className="rounded-sm bg-slate-100 px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)] dark:bg-slate-800"
+                    >
+                      #{tag}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         ),
       },
@@ -442,19 +355,17 @@ export function NewsCmsManager() {
                 <ExternalLink className="h-3.5 w-3.5" />
               </Link>
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => openEditArticle(row.original)}
-            >
-              <Edit3 className="h-3.5 w-3.5" />
-              Edit
+            <Button variant="outline" size="sm" asChild>
+              <Link href={`/admin/news/${row.original.id}`}>
+                <Edit3 className="h-3.5 w-3.5" />
+                Edit
+              </Link>
             </Button>
             <Button
               variant="ghost"
               size="sm"
               disabled={deletingArt}
-              onClick={() => handleDeleteArticle(row.original)}
+              onClick={() => setDeleteTarget(row.original)}
               className="text-[#DC2626] hover:text-[#DC2626]"
               title="Hapus artikel"
             >
@@ -482,9 +393,11 @@ export function NewsCmsManager() {
               <FolderKanban className="h-3.5 w-3.5" />
               Kategori Baru
             </Button>
-            <Button variant="cta" size="sm" onClick={openCreateArticle}>
-              <Plus className="h-3.5 w-3.5" />
-              Tulis Artikel
+            <Button variant="cta" size="sm" asChild>
+              <Link href="/admin/news/new">
+                <Plus className="h-3.5 w-3.5" />
+                Tulis Artikel
+              </Link>
             </Button>
           </div>
         }
@@ -527,6 +440,7 @@ export function NewsCmsManager() {
           isLoading={newsLoading}
           isError={newsError}
           onRetry={() => refetchNews()}
+          onRowClick={(row) => router.push(`/admin/news/${row.id}`)}
           searchPlaceholder="Cari judul, slug, atau konten artikel..."
           searchValue={search}
           onSearchChange={(val) => {
@@ -609,41 +523,55 @@ export function NewsCmsManager() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {categories.map((cat) => (
-                    <tr key={cat.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                      <td className="px-4 py-3 font-semibold text-[var(--text-primary)]">{cat.name}</td>
-                      <td className="px-4 py-3 font-mono text-[var(--text-secondary)]">{cat.slug}</td>
-                      <td className="max-w-md px-4 py-3 text-[var(--text-muted)]">
-                        {cat.description || "—"}
-                      </td>
-                      <td className="px-4 py-3 text-center font-semibold text-[var(--text-primary)]">
-                        {cat.article_count ?? 0}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="inline-flex items-center gap-1.5">
-                          <Button variant="outline" size="sm" onClick={() => openEditCategory(cat)}>
-                            <Edit3 className="h-3.5 w-3.5" />
-                            Edit
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            disabled={deletingCat}
-                            onClick={() => handleDeleteCategory(cat)}
-                            className="text-[#DC2626] hover:text-[#DC2626]"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                  {categories.length === 0 && (
-                    <tr>
-                      <td colSpan={5} className="px-4 py-8 text-center text-[var(--text-muted)]">
-                        Belum ada kategori berita.
-                      </td>
-                    </tr>
+                  {categoriesLoading ? (
+                    Array.from({ length: 4 }).map((_, i) => (
+                      <tr key={`cat-skel-${i}`}>
+                        <td className="px-4 py-3"><Skeleton className="h-4 w-32" /></td>
+                        <td className="px-4 py-3"><Skeleton className="h-4 w-24" /></td>
+                        <td className="px-4 py-3"><Skeleton className="h-4 w-56 max-w-full" /></td>
+                        <td className="px-4 py-3"><Skeleton className="mx-auto h-4 w-8" /></td>
+                        <td className="px-4 py-3"><Skeleton className="ml-auto h-7 w-24" /></td>
+                      </tr>
+                    ))
+                  ) : (
+                    <>
+                      {categories.map((cat) => (
+                        <tr key={cat.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                          <td className="px-4 py-3 font-semibold text-[var(--text-primary)]">{cat.name}</td>
+                          <td className="px-4 py-3 font-mono text-[var(--text-secondary)]">{cat.slug}</td>
+                          <td className="max-w-md px-4 py-3 text-[var(--text-muted)]">
+                            {cat.description || "—"}
+                          </td>
+                          <td className="px-4 py-3 text-center font-semibold text-[var(--text-primary)]">
+                            {cat.article_count ?? 0}
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              <Button variant="outline" size="sm" onClick={() => openEditCategory(cat)}>
+                                <Edit3 className="h-3.5 w-3.5" />
+                                Edit
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                disabled={deletingCat}
+                                onClick={() => handleDeleteCategory(cat)}
+                                className="text-[#DC2626] hover:text-[#DC2626]"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                      {categories.length === 0 && (
+                        <tr>
+                          <td colSpan={5} className="px-4 py-8 text-center text-[var(--text-muted)]">
+                            Belum ada kategori berita.
+                          </td>
+                        </tr>
+                      )}
+                    </>
                   )}
                 </tbody>
               </table>
@@ -668,46 +596,54 @@ export function NewsCmsManager() {
             </Button>
           </CardHeader>
           <CardContent className="grid gap-3 md:grid-cols-2">
-            {events.map((ev) => (
-              <div
-                key={ev.id}
-                className="flex flex-col justify-between rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4"
-              >
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <Badge variant="info">{ev.event_type}</Badge>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={deletingEv}
-                      onClick={() => handleDeleteEvent(ev.id, ev.title)}
-                      className="h-7 px-2 text-[#DC2626] hover:text-[#DC2626]"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-                  <h3 className="mt-2 text-sm font-bold text-[var(--text-primary)]">{ev.title}</h3>
-                  <p className="mt-1 text-xs text-[var(--text-secondary)]">{ev.description || "—"}</p>
-                </div>
-                <div className="mt-3 flex items-center justify-between border-t border-[var(--border-subtle)] pt-2.5 text-[11px] text-[var(--text-muted)]">
-                  <span>{formatShortDate(ev.start_at)}</span>
-                  {ev.registration_url && (
-                    <a
-                      href={ev.registration_url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="font-medium text-[#1688D4] hover:underline"
-                    >
-                      Tautan Daftar
-                    </a>
-                  )}
-                </div>
+            {eventsLoading ? (
+              <div className="md:col-span-2">
+                <SectionPlaceholder layout="cards" rows={2} label="Memuat agenda kegiatan..." />
               </div>
-            ))}
-            {events.length === 0 && (
-              <p className="py-6 text-center text-xs text-[var(--text-muted)] md:col-span-2">
-                Belum ada agenda kegiatan.
-              </p>
+            ) : (
+              <>
+                {events.map((ev) => (
+                  <div
+                    key={ev.id}
+                    className="flex flex-col justify-between rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4"
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <Badge variant="info">{ev.event_type}</Badge>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={deletingEv}
+                          onClick={() => handleDeleteEvent(ev.id, ev.title)}
+                          className="h-7 px-2 text-[#DC2626] hover:text-[#DC2626]"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                      <h3 className="mt-2 text-sm font-bold text-[var(--text-primary)]">{ev.title}</h3>
+                      <p className="mt-1 text-xs text-[var(--text-secondary)]">{ev.description || "—"}</p>
+                    </div>
+                    <div className="mt-3 flex items-center justify-between border-t border-[var(--border-subtle)] pt-2.5 text-[11px] text-[var(--text-muted)]">
+                      <span>{formatShortDate(ev.start_at)}</span>
+                      {ev.registration_url && (
+                        <a
+                          href={ev.registration_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-medium text-[#1688D4] hover:underline"
+                        >
+                          Tautan Daftar
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                ))}
+                {events.length === 0 && (
+                  <p className="py-6 text-center text-xs text-[var(--text-muted)] md:col-span-2">
+                    Belum ada agenda kegiatan.
+                  </p>
+                )}
+              </>
             )}
           </CardContent>
         </Card>
@@ -736,7 +672,7 @@ export function NewsCmsManager() {
           </CardHeader>
           <CardContent className="space-y-2.5">
             {commentsLoading ? (
-              <p className="py-6 text-center text-xs text-[var(--text-muted)]">Memuat komentar...</p>
+              <SectionPlaceholder layout="list" rows={4} label="Memuat komentar..." />
             ) : comments.length === 0 ? (
               <p className="py-6 text-center text-xs text-[var(--text-muted)]">
                 Tidak ada komentar pada filter ini.
@@ -821,158 +757,35 @@ export function NewsCmsManager() {
         </Card>
       )}
 
-      {/* MODAL ARTIKEL (CREATE & EDIT + SLUG EDITOR) */}
-      <Dialog open={articleModalOpen} onOpenChange={setArticleModalOpen}>
-        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+      {/* MODAL KONFIRMASI HAPUS ARTIKEL */}
+      <Dialog open={Boolean(deleteTarget)} onOpenChange={(open) => !open && setDeleteTarget(null)}>
+        <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>{editingArticleId ? "Sunting Artikel Berita" : "Tulis Artikel Baru"}</DialogTitle>
+            <DialogTitle>Hapus Artikel Berita?</DialogTitle>
             <DialogDescription>
-              Atur judul, slug URL, kategori, status publikasi, tag, dan isi konten artikel.
+              Artikel <strong>&ldquo;{deleteTarget?.title}&rdquo;</strong> akan dihapus dari CMS dan
+              tidak lagi tampil di portal berita.
             </DialogDescription>
           </DialogHeader>
-
-          {loadingArticleDetail ? (
-            <div className="flex items-center justify-center py-10 text-sm text-[var(--text-muted)]">
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Memuat isi artikel...
-            </div>
-          ) : (
-            <form onSubmit={handleSaveArticle} className="space-y-3.5">
-              <div>
-                <label className="mb-1 block text-xs font-semibold">Judul Artikel</label>
-                <Input
-                  value={artForm.title}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setArtForm((prev) => ({
-                      ...prev,
-                      title: val,
-                      slug: slugTouched ? prev.slug : slugifyClient(val),
-                    }));
-                  }}
-                  placeholder="Contoh: Panduan Literasi AI untuk Pelajar SMA/SMK"
-                />
-              </div>
-
-              <div>
-                <div className="mb-1 flex items-center justify-between">
-                  <label className="text-xs font-semibold">Slug URL</label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSlugTouched(false);
-                      setArtForm((prev) => ({ ...prev, slug: slugifyClient(prev.title) }));
-                    }}
-                    className="cursor-pointer text-[11px] font-medium text-[#1688D4] hover:underline"
-                  >
-                    Buat otomatis dari judul
-                  </button>
-                </div>
-                <div className="flex items-center rounded border border-[var(--border-subtle)] bg-slate-50 dark:bg-slate-900">
-                  <span className="border-r border-[var(--border-subtle)] px-2.5 font-mono text-xs text-[var(--text-muted)]">
-                    /news/
-                  </span>
-                  <input
-                    value={artForm.slug}
-                    onChange={(e) => {
-                      setSlugTouched(true);
-                      setArtForm((prev) => ({ ...prev, slug: slugifyClient(e.target.value) }));
-                    }}
-                    placeholder="slug-artikel-berita"
-                    className="h-10 flex-1 bg-transparent px-3 font-mono text-xs text-[var(--text-primary)] focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold">Kategori</label>
-                  <select
-                    value={artForm.category_id}
-                    onChange={(e) => setArtForm((p) => ({ ...p, category_id: e.target.value }))}
-                    className="h-10 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
-                  >
-                    <option value="">Tanpa Kategori</option>
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold">Status Publikasi</label>
-                  <select
-                    value={artForm.status}
-                    onChange={(e) => setArtForm((p) => ({ ...p, status: e.target.value }))}
-                    className="h-10 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm"
-                  >
-                    <option value="draft">Draft (Belum Tayang)</option>
-                    <option value="review">Review (Menunggu Tinjauan)</option>
-                    <option value="scheduled">Scheduled (Terjadwal)</option>
-                    <option value="published">Published (Tayang di Portal)</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold">URL Thumbnail (Opsional)</label>
-                  <Input
-                    value={artForm.thumbnail_url}
-                    onChange={(e) => setArtForm((p) => ({ ...p, thumbnail_url: e.target.value }))}
-                    placeholder="https://..."
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold">URL Video YouTube (Opsional)</label>
-                  <Input
-                    value={artForm.video_embed_url}
-                    onChange={(e) => setArtForm((p) => ({ ...p, video_embed_url: e.target.value }))}
-                    placeholder="https://youtube.com/watch?v=..."
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-semibold">Ringkasan (Excerpt / SEO)</label>
-                <Input
-                  value={artForm.excerpt}
-                  onChange={(e) => setArtForm((p) => ({ ...p, excerpt: e.target.value }))}
-                  placeholder="Ringkasan singkat 1–2 kalimat yang tampil di kartu berita"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-semibold">Tag (pisahkan dengan koma)</label>
-                <Input
-                  value={artForm.tagsText}
-                  onChange={(e) => setArtForm((p) => ({ ...p, tagsText: e.target.value }))}
-                  placeholder="AI Literacy, Beasiswa, Teknologi"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-semibold">Konten Artikel</label>
-                <textarea
-                  rows={7}
-                  value={artForm.content}
-                  onChange={(e) => setArtForm((p) => ({ ...p, content: e.target.value }))}
-                  placeholder="Tulis isi artikel lengkap di sini..."
-                  className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 text-sm text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[#1688D4]"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 border-t border-[var(--border-subtle)] pt-4">
-                <Button type="button" variant="outline" onClick={() => setArticleModalOpen(false)}>
-                  Batal
-                </Button>
-                <Button type="submit" variant="cta" disabled={creatingArt || updatingArt}>
-                  {(creatingArt || updatingArt) && <Loader2 className="h-4 w-4 animate-spin" />}
-                  {editingArticleId ? "Simpan Perubahan" : "Simpan Artikel"}
-                </Button>
-              </div>
-            </form>
-          )}
+          <div className="mt-4 flex justify-end gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={() => setDeleteTarget(null)}>
+              Batal
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              disabled={deletingArt}
+              onClick={handleConfirmDeleteArticle}
+            >
+              {deletingArt ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="h-3.5 w-3.5" />
+              )}
+              Ya, Hapus Artikel
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
 

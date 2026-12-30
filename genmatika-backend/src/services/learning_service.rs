@@ -64,6 +64,7 @@ pub struct CourseListItemDto {
     pub title: String,
     pub slug: String,
     pub description: String,
+    pub category_id: Option<Uuid>,
     pub category_name: Option<String>,
     pub category_slug: Option<String>,
     pub level: String,
@@ -183,6 +184,7 @@ pub struct CourseDetailDto {
     pub title: String,
     pub slug: String,
     pub description: String,
+    pub category_id: Option<Uuid>,
     pub category_name: Option<String>,
     pub level: String,
     pub duration_hours: i32,
@@ -205,10 +207,32 @@ pub struct CreateCourseRequest {
     pub level: Option<String>,
     pub duration_hours: Option<i32>,
     pub passing_score: Option<f64>,
+    pub status: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct UpdateCourseRequest {
+    #[validate(length(min = 4, max = 220))]
+    pub title: String,
+    pub slug: Option<String>,
+    pub category_id: Option<Uuid>,
+    pub description: Option<String>,
+    pub level: Option<String>,
+    pub duration_hours: Option<i32>,
+    pub passing_score: Option<f64>,
+    pub status: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Validate, ToSchema)]
 pub struct CreateModuleRequest {
+    #[validate(length(min = 3, max = 220))]
+    pub title: String,
+    pub description: Option<String>,
+    pub order_index: Option<i32>,
+}
+
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct UpdateModuleRequest {
     #[validate(length(min = 3, max = 220))]
     pub title: String,
     pub description: Option<String>,
@@ -227,6 +251,82 @@ pub struct CreateLessonRequest {
     pub duration_minutes: Option<i32>,
     pub order_index: Option<i32>,
     pub is_preview: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct UpdateLessonRequest {
+    pub module_id: Option<Uuid>,
+    #[validate(length(min = 3, max = 220))]
+    pub title: String,
+    pub lesson_type: String,
+    pub content_markdown: Option<String>,
+    pub video_url: Option<String>,
+    pub pdf_url: Option<String>,
+    pub live_meeting_url: Option<String>,
+    pub duration_minutes: Option<i32>,
+    pub order_index: Option<i32>,
+    pub is_preview: Option<bool>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct RubricCriterionInput {
+    pub criterion_name: String,
+    pub weight: f64,
+    pub max_points: Option<f64>,
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct UpsertAssignmentRequest {
+    #[validate(length(min = 3, max = 220))]
+    pub title: String,
+    pub description: Option<String>,
+    pub module_id: Option<Uuid>,
+    pub deadline_at: Option<DateTime<Utc>>,
+    pub max_score: Option<f64>,
+    pub rubric_name: Option<String>,
+    pub rubric_criteria: Option<Vec<RubricCriterionInput>>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct QuizQuestionInput {
+    pub question_text: String,
+    pub options: Vec<String>,
+    pub correct_option_index: i32,
+    pub explanation: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct UpsertQuizRequest {
+    #[validate(length(min = 3, max = 220))]
+    pub title: String,
+    pub description: Option<String>,
+    pub module_id: Option<Uuid>,
+    pub passing_score: Option<f64>,
+    pub time_limit_minutes: Option<i32>,
+    pub questions: Vec<QuizQuestionInput>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct QuizQuestionManageDto {
+    pub id: Uuid,
+    pub question_text: String,
+    pub options: Vec<String>,
+    pub correct_option_index: i32,
+    pub explanation: String,
+    pub order_index: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct CourseQuizManageDto {
+    pub id: Uuid,
+    pub course_id: Uuid,
+    pub module_id: Option<Uuid>,
+    pub title: String,
+    pub description: String,
+    pub passing_score: f64,
+    pub time_limit_minutes: i32,
+    pub questions: Vec<QuizQuestionManageDto>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -321,15 +421,43 @@ pub async fn list_course_categories(db: &DatabaseConnection) -> AppResult<Vec<Co
     Ok(items)
 }
 
+fn is_course_manager(viewer: Option<&AuthUser>) -> bool {
+    viewer
+        .map(|u| {
+            u.roles
+                .iter()
+                .any(|r| matches!(r.as_str(), "super_admin" | "admin" | "course_manager"))
+        })
+        .unwrap_or(false)
+}
+
 pub async fn list_courses(
     db: &DatabaseConnection,
     viewer: Option<&AuthUser>,
     query: &TableQuery,
     level_filter: Option<&str>,
     category_slug: Option<&str>,
+    status_filter: Option<&str>,
 ) -> AppResult<(Vec<CourseListItemDto>, PaginationMeta)> {
-    let mut where_clauses = vec!["c.status != 'archived'".to_string()];
+    let is_manager = is_course_manager(viewer);
+    let mut where_clauses = Vec::new();
     let mut params: Vec<Value> = Vec::new();
+
+    if is_manager {
+        if let Some(status) = status_filter {
+            let trimmed = status.trim().to_lowercase();
+            if ["draft", "published", "archived"].contains(&trimmed.as_str()) {
+                params.push(trimmed.into());
+                where_clauses.push(format!("c.status = ${}", params.len()));
+            } else {
+                where_clauses.push("c.status != 'archived'".to_string());
+            }
+        } else {
+            where_clauses.push("c.status != 'archived'".to_string());
+        }
+    } else {
+        where_clauses.push("c.status = 'published'".to_string());
+    }
 
     if let Some(ref search) = query.search {
         let trimmed = search.trim();
@@ -380,7 +508,7 @@ pub async fn list_courses(
     let data_sql = format!(
         r#"
         SELECT
-            c.id, c.title, c.slug, c.description, c.level, c.duration_hours,
+            c.id, c.title, c.slug, c.description, c.category_id, c.level, c.duration_hours,
             c.passing_score::float8 AS passing_score, c.status, c.created_at,
             cc.name AS category_name, cc.slug AS category_slug,
             (SELECT COUNT(*)::bigint FROM course_modules cm WHERE cm.course_id = c.id) AS modules_count,
@@ -411,6 +539,7 @@ pub async fn list_courses(
             title: row.try_get("", "title")?,
             slug: row.try_get("", "slug")?,
             description: row.try_get("", "description")?,
+            category_id: row.try_get("", "category_id")?,
             category_name: row.try_get("", "category_name")?,
             category_slug: row.try_get("", "category_slug")?,
             level: row.try_get("", "level")?,
@@ -443,6 +572,26 @@ pub async fn create_course(
     if !["beginner", "intermediate", "advanced"].contains(&level.as_str()) {
         return Err(AppError::Validation("Level harus beginner, intermediate, atau advanced".to_string()));
     }
+    let status = req
+        .status
+        .unwrap_or_else(|| "published".to_string())
+        .trim()
+        .to_lowercase();
+    if !["draft", "published"].contains(&status.as_str()) {
+        return Err(AppError::Validation(
+            "Status course harus draft atau published".to_string(),
+        ));
+    }
+    let duration_hours = req.duration_hours.unwrap_or(8);
+    if duration_hours < 1 {
+        return Err(AppError::Validation("Durasi course minimal 1 jam".to_string()));
+    }
+    let passing_score = req.passing_score.unwrap_or(75.0);
+    if !(0.0..=100.0).contains(&passing_score) {
+        return Err(AppError::Validation(
+            "Passing score harus antara 0 dan 100".to_string(),
+        ));
+    }
 
     let id = Uuid::now_v7();
     let id_simple = id.simple().to_string();
@@ -453,7 +602,7 @@ pub async fn create_course(
         DbBackend::Postgres,
         r#"
         INSERT INTO courses (id, category_id, created_by, title, slug, description, level, duration_hours, passing_score, status)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'published')
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
         "#,
         [
             id.into(),
@@ -463,13 +612,141 @@ pub async fn create_course(
             slug.clone().into(),
             req.description.unwrap_or_default().into(),
             level.into(),
-            req.duration_hours.unwrap_or(8).into(),
-            req.passing_score.unwrap_or(75.0).into(),
+            duration_hours.into(),
+            passing_score.into(),
+            status.into(),
         ],
     ))
     .await?;
 
     get_course_detail(db, Some(user), &slug).await
+}
+
+pub async fn update_course(
+    db: &DatabaseConnection,
+    user: &AuthUser,
+    course_id: Uuid,
+    req: UpdateCourseRequest,
+) -> AppResult<CourseDetailDto> {
+    require_any_role(user, &["super_admin", "admin", "course_manager"])?;
+    req.validate()
+        .map_err(|e| AppError::Validation(format!("Data course tidak valid: {e}")))?;
+
+    let existing = db
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            r#"
+            SELECT slug, description, level, duration_hours,
+                   passing_score::float8 AS passing_score, status
+            FROM courses
+            WHERE id = $1
+            "#,
+            [course_id.into()],
+        ))
+        .await?
+        .ok_or_else(|| AppError::NotFound("Course tidak ditemukan".to_string()))?;
+
+    let existing_slug: String = existing.try_get("", "slug")?;
+    let existing_desc: String = existing.try_get("", "description")?;
+    let existing_level: String = existing.try_get("", "level")?;
+    let existing_duration: i32 = existing.try_get("", "duration_hours")?;
+    let existing_passing: f64 = existing.try_get("", "passing_score")?;
+    let existing_status: String = existing.try_get("", "status")?;
+
+    let level = req.level.unwrap_or(existing_level).trim().to_lowercase();
+    if !["beginner", "intermediate", "advanced"].contains(&level.as_str()) {
+        return Err(AppError::Validation(
+            "Level harus beginner, intermediate, atau advanced".to_string(),
+        ));
+    }
+
+    let status = req.status.unwrap_or(existing_status).trim().to_lowercase();
+    if !["draft", "published", "archived"].contains(&status.as_str()) {
+        return Err(AppError::Validation(
+            "Status course harus draft, published, atau archived".to_string(),
+        ));
+    }
+
+    let duration_hours = req.duration_hours.unwrap_or(existing_duration);
+    if duration_hours < 1 {
+        return Err(AppError::Validation("Durasi course minimal 1 jam".to_string()));
+    }
+
+    let passing_score = req.passing_score.unwrap_or(existing_passing);
+    if !(0.0..=100.0).contains(&passing_score) {
+        return Err(AppError::Validation(
+            "Passing score harus antara 0 dan 100".to_string(),
+        ));
+    }
+
+    let final_slug = match req.slug.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw_slug) => {
+            let cleaned = slugify(raw_slug);
+            if cleaned.is_empty() {
+                return Err(AppError::Validation("Slug course tidak valid".to_string()));
+            }
+            let conflict = db
+                .query_one_raw(Statement::from_sql_and_values(
+                    DbBackend::Postgres,
+                    "SELECT id FROM courses WHERE slug = $1 AND id != $2",
+                    [cleaned.clone().into(), course_id.into()],
+                ))
+                .await?;
+            if conflict.is_some() {
+                return Err(AppError::Conflict(format!(
+                    "Slug '{cleaned}' sudah digunakan oleh course lain"
+                )));
+            }
+            cleaned
+        }
+        None => existing_slug,
+    };
+
+    let description = req.description.unwrap_or(existing_desc);
+
+    db.execute_raw(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        r#"
+        UPDATE courses
+        SET title = $1, slug = $2, category_id = $3, description = $4,
+            level = $5, duration_hours = $6, passing_score = $7, status = $8,
+            updated_at = NOW()
+        WHERE id = $9
+        "#,
+        [
+            req.title.trim().into(),
+            final_slug.clone().into(),
+            req.category_id.into(),
+            description.into(),
+            level.into(),
+            duration_hours.into(),
+            passing_score.into(),
+            status.into(),
+            course_id.into(),
+        ],
+    ))
+    .await?;
+
+    get_course_detail(db, Some(user), &final_slug).await
+}
+
+pub async fn delete_course(
+    db: &DatabaseConnection,
+    user: &AuthUser,
+    course_id: Uuid,
+) -> AppResult<()> {
+    require_any_role(user, &["super_admin", "admin", "course_manager"])?;
+    let res = db
+        .execute_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "UPDATE courses SET status = 'archived', updated_at = NOW() WHERE id = $1 AND status != 'archived'",
+            [course_id.into()],
+        ))
+        .await?;
+    if res.rows_affected() == 0 {
+        return Err(AppError::NotFound("Course tidak ditemukan".to_string()));
+    }
+    Ok(())
 }
 
 pub async fn get_course_detail(
@@ -481,17 +758,22 @@ pub async fn get_course_detail(
         .query_one_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
             r#"
-            SELECT c.id, c.title, c.slug, c.description, c.level, c.duration_hours,
+            SELECT c.id, c.title, c.slug, c.description, c.category_id, c.level, c.duration_hours,
                    c.passing_score::float8 AS passing_score, c.status,
                    cc.name AS category_name
             FROM courses c
             LEFT JOIN course_categories cc ON cc.id = c.category_id
-            WHERE c.slug = $1
+            WHERE c.slug = $1 AND c.status != 'archived'
             "#,
             [slug.into()],
         ))
         .await?
         .ok_or_else(|| AppError::NotFound("Course tidak ditemukan".to_string()))?;
+
+    let course_status: String = crow.try_get("", "status")?;
+    if course_status == "draft" && !is_course_manager(viewer) {
+        return Err(AppError::NotFound("Course tidak ditemukan".to_string()));
+    }
 
     let course_id: Uuid = crow.try_get("", "id")?;
 
@@ -724,11 +1006,12 @@ pub async fn get_course_detail(
         title: crow.try_get("", "title")?,
         slug: crow.try_get("", "slug")?,
         description: crow.try_get("", "description")?,
+        category_id: crow.try_get("", "category_id")?,
         category_name: crow.try_get("", "category_name")?,
         level: crow.try_get("", "level")?,
         duration_hours: crow.try_get("", "duration_hours")?,
         passing_score: crow.try_get("", "passing_score")?,
-        status: crow.try_get("", "status")?,
+        status: course_status,
         is_enrolled,
         enrollment_id,
         progress_percentage,
@@ -766,6 +1049,106 @@ pub async fn create_module(
         order_index,
         lessons: vec![],
     })
+}
+
+pub async fn update_module(
+    db: &DatabaseConnection,
+    user: &AuthUser,
+    module_id: Uuid,
+    req: UpdateModuleRequest,
+) -> AppResult<CourseModuleDto> {
+    require_any_role(user, &["super_admin", "admin", "course_manager"])?;
+    req.validate()
+        .map_err(|e| AppError::Validation(format!("Data modul tidak valid: {e}")))?;
+
+    let existing = db
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT description, order_index FROM course_modules WHERE id = $1",
+            [module_id.into()],
+        ))
+        .await?
+        .ok_or_else(|| AppError::NotFound("Modul tidak ditemukan".to_string()))?;
+
+    let existing_desc: String = existing.try_get("", "description")?;
+    let existing_order: i32 = existing.try_get("", "order_index")?;
+    let desc = req.description.unwrap_or(existing_desc);
+    let order_index = req.order_index.unwrap_or(existing_order).max(1);
+
+    db.execute_raw(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "UPDATE course_modules SET title = $1, description = $2, order_index = $3 WHERE id = $4",
+        [
+            req.title.trim().into(),
+            desc.clone().into(),
+            order_index.into(),
+            module_id.into(),
+        ],
+    ))
+    .await?;
+
+    let lesson_rows = db
+        .query_all_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            r#"
+            SELECT id, module_id, title, lesson_type, content_markdown,
+                   video_provider, video_external_id, video_url, pdf_url, live_meeting_url,
+                   duration_minutes, order_index, is_preview
+            FROM lessons
+            WHERE module_id = $1
+            ORDER BY order_index ASC, created_at ASC
+            "#,
+            [module_id.into()],
+        ))
+        .await?;
+
+    let mut lessons = Vec::with_capacity(lesson_rows.len());
+    for lr in lesson_rows {
+        lessons.push(LessonDto {
+            id: lr.try_get("", "id")?,
+            module_id: lr.try_get("", "module_id")?,
+            title: lr.try_get("", "title")?,
+            lesson_type: lr.try_get("", "lesson_type")?,
+            content_markdown: lr.try_get("", "content_markdown")?,
+            video_provider: lr.try_get("", "video_provider")?,
+            video_external_id: lr.try_get("", "video_external_id")?,
+            video_url: lr.try_get("", "video_url")?,
+            pdf_url: lr.try_get("", "pdf_url")?,
+            live_meeting_url: lr.try_get("", "live_meeting_url")?,
+            duration_minutes: lr.try_get("", "duration_minutes")?,
+            order_index: lr.try_get("", "order_index")?,
+            is_preview: lr.try_get("", "is_preview")?,
+            progress_status: "not_started".to_string(),
+            watched_seconds: 0,
+        });
+    }
+
+    Ok(CourseModuleDto {
+        id: module_id,
+        title: req.title.trim().to_string(),
+        description: desc,
+        order_index,
+        lessons,
+    })
+}
+
+pub async fn delete_module(
+    db: &DatabaseConnection,
+    user: &AuthUser,
+    module_id: Uuid,
+) -> AppResult<()> {
+    require_any_role(user, &["super_admin", "admin", "course_manager"])?;
+    let res = db
+        .execute_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "DELETE FROM course_modules WHERE id = $1",
+            [module_id.into()],
+        ))
+        .await?;
+    if res.rows_affected() == 0 {
+        return Err(AppError::NotFound("Modul tidak ditemukan".to_string()));
+    }
+    Ok(())
 }
 
 pub async fn create_lesson(
@@ -840,6 +1223,160 @@ pub async fn create_lesson(
         progress_status: "not_started".to_string(),
         watched_seconds: 0,
     })
+}
+
+pub async fn update_lesson(
+    db: &DatabaseConnection,
+    user: &AuthUser,
+    lesson_id: Uuid,
+    req: UpdateLessonRequest,
+) -> AppResult<LessonDto> {
+    require_any_role(user, &["super_admin", "admin", "course_manager"])?;
+    req.validate()
+        .map_err(|e| AppError::Validation(format!("Data lesson tidak valid: {e}")))?;
+
+    if !["youtube_video", "pdf", "article", "live_link"].contains(&req.lesson_type.as_str()) {
+        return Err(AppError::Validation(
+            "lesson_type harus youtube_video, pdf, article, atau live_link".to_string(),
+        ));
+    }
+
+    let existing = db
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            r#"
+            SELECT l.module_id, l.duration_minutes, l.order_index, l.is_preview, cm.course_id
+            FROM lessons l
+            INNER JOIN course_modules cm ON cm.id = l.module_id
+            WHERE l.id = $1
+            "#,
+            [lesson_id.into()],
+        ))
+        .await?
+        .ok_or_else(|| AppError::NotFound("Lesson tidak ditemukan".to_string()))?;
+
+    let existing_module_id: Uuid = existing.try_get("", "module_id")?;
+    let existing_course_id: Uuid = existing.try_get("", "course_id")?;
+    let existing_duration: i32 = existing.try_get("", "duration_minutes")?;
+    let existing_order: i32 = existing.try_get("", "order_index")?;
+    let existing_preview: bool = existing.try_get("", "is_preview")?;
+
+    let target_module_id = match req.module_id {
+        Some(mid) if mid != existing_module_id => {
+            let mrow = db
+                .query_one_raw(Statement::from_sql_and_values(
+                    DbBackend::Postgres,
+                    "SELECT course_id FROM course_modules WHERE id = $1",
+                    [mid.into()],
+                ))
+                .await?
+                .ok_or_else(|| AppError::NotFound("Modul tujuan tidak ditemukan".to_string()))?;
+            let target_course_id: Uuid = mrow.try_get("", "course_id")?;
+            if target_course_id != existing_course_id {
+                return Err(AppError::Validation(
+                    "Modul tujuan harus berada pada course yang sama".to_string(),
+                ));
+            }
+            mid
+        }
+        _ => existing_module_id,
+    };
+
+    let (video_provider, video_external_id, video_url) = if req.lesson_type == "youtube_video" {
+        let url = req
+            .video_url
+            .as_deref()
+            .ok_or_else(|| AppError::Validation("video_url YouTube wajib diisi untuk tipe youtube_video".to_string()))?;
+        let yt_id = extract_youtube_id(url)
+            .ok_or_else(|| AppError::Validation("URL/ID YouTube tidak valid (gunakan youtube.com/watch?v=... atau youtu.be/...)".to_string()))?;
+        (
+            Some("youtube".to_string()),
+            Some(yt_id),
+            Some(url.trim().to_string()),
+        )
+    } else {
+        (None, None, None)
+    };
+
+    let pdf_url = if req.lesson_type == "pdf" {
+        req.pdf_url.filter(|s| !s.trim().is_empty())
+    } else {
+        None
+    };
+    let live_meeting_url = if req.lesson_type == "live_link" {
+        req.live_meeting_url.filter(|s| !s.trim().is_empty())
+    } else {
+        None
+    };
+
+    let duration_minutes = req.duration_minutes.unwrap_or(existing_duration).max(1);
+    let order_index = req.order_index.unwrap_or(existing_order).max(1);
+    let is_preview = req.is_preview.unwrap_or(existing_preview);
+
+    db.execute_raw(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        r#"
+        UPDATE lessons
+        SET module_id = $1, title = $2, lesson_type = $3, content_markdown = $4,
+            video_provider = $5, video_external_id = $6, video_url = $7,
+            pdf_url = $8, live_meeting_url = $9, duration_minutes = $10,
+            order_index = $11, is_preview = $12
+        WHERE id = $13
+        "#,
+        [
+            target_module_id.into(),
+            req.title.trim().into(),
+            req.lesson_type.clone().into(),
+            req.content_markdown.clone().into(),
+            video_provider.clone().into(),
+            video_external_id.clone().into(),
+            video_url.clone().into(),
+            pdf_url.clone().into(),
+            live_meeting_url.clone().into(),
+            duration_minutes.into(),
+            order_index.into(),
+            is_preview.into(),
+            lesson_id.into(),
+        ],
+    ))
+    .await?;
+
+    Ok(LessonDto {
+        id: lesson_id,
+        module_id: target_module_id,
+        title: req.title.trim().to_string(),
+        lesson_type: req.lesson_type,
+        content_markdown: req.content_markdown,
+        video_provider,
+        video_external_id,
+        video_url,
+        pdf_url,
+        live_meeting_url,
+        duration_minutes,
+        order_index,
+        is_preview,
+        progress_status: "not_started".to_string(),
+        watched_seconds: 0,
+    })
+}
+
+pub async fn delete_lesson(
+    db: &DatabaseConnection,
+    user: &AuthUser,
+    lesson_id: Uuid,
+) -> AppResult<()> {
+    require_any_role(user, &["super_admin", "admin", "course_manager"])?;
+    let res = db
+        .execute_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "DELETE FROM lessons WHERE id = $1",
+            [lesson_id.into()],
+        ))
+        .await?;
+    if res.rows_affected() == 0 {
+        return Err(AppError::NotFound("Lesson tidak ditemukan".to_string()));
+    }
+    Ok(())
 }
 
 pub async fn enroll_course(
@@ -1387,4 +1924,585 @@ pub async fn submit_quiz(
         total_questions,
         reviews,
     })
+}
+
+fn validate_rubric_criteria(criteria: &[RubricCriterionInput]) -> AppResult<()> {
+    for c in criteria {
+        if c.criterion_name.trim().is_empty() {
+            return Err(AppError::Validation(
+                "Nama kriteria rubrik tidak boleh kosong".to_string(),
+            ));
+        }
+        if !c.weight.is_finite() || c.weight <= 0.0 {
+            return Err(AppError::Validation(
+                "Bobot kriteria rubrik harus lebih dari 0".to_string(),
+            ));
+        }
+        if let Some(max_pts) = c.max_points {
+            if !max_pts.is_finite() || max_pts <= 0.0 {
+                return Err(AppError::Validation(
+                    "Poin maksimal kriteria rubrik harus lebih dari 0".to_string(),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn load_assignment_dto(
+    db: &DatabaseConnection,
+    assignment_id: Uuid,
+) -> AppResult<AssignmentDto> {
+    let ar = db
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            r#"
+            SELECT a.id, a.title, a.description, a.deadline_at, a.max_score::float8 AS max_score,
+                   a.rubric_id, r.name AS rubric_name
+            FROM assignments a
+            LEFT JOIN rubrics r ON r.id = a.rubric_id
+            WHERE a.id = $1
+            "#,
+            [assignment_id.into()],
+        ))
+        .await?
+        .ok_or_else(|| AppError::NotFound("Tugas tidak ditemukan".to_string()))?;
+
+    let rubric_id: Option<Uuid> = ar.try_get("", "rubric_id")?;
+    let mut rubric_criteria = Vec::new();
+    if let Some(rid) = rubric_id {
+        let crit_rows = db
+            .query_all_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT id, criterion_name, weight::float8 AS weight, max_points::float8 AS max_points, description, order_index FROM rubric_criteria WHERE rubric_id = $1 ORDER BY order_index ASC",
+                [rid.into()],
+            ))
+            .await?;
+        for cr in crit_rows {
+            rubric_criteria.push(RubricCriterionDto {
+                id: cr.try_get("", "id")?,
+                criterion_name: cr.try_get("", "criterion_name")?,
+                weight: cr.try_get("", "weight")?,
+                max_points: cr.try_get("", "max_points")?,
+                description: cr.try_get("", "description")?,
+                order_index: cr.try_get("", "order_index")?,
+            });
+        }
+    }
+
+    Ok(AssignmentDto {
+        id: assignment_id,
+        title: ar.try_get("", "title")?,
+        description: ar.try_get("", "description")?,
+        deadline_at: ar.try_get("", "deadline_at")?,
+        max_score: ar.try_get("", "max_score")?,
+        rubric_name: ar.try_get("", "rubric_name")?,
+        rubric_criteria,
+        my_submission: None,
+    })
+}
+
+pub async fn create_assignment(
+    db: &DatabaseConnection,
+    user: &AuthUser,
+    course_id: Uuid,
+    req: UpsertAssignmentRequest,
+) -> AppResult<AssignmentDto> {
+    require_any_role(user, &["super_admin", "admin", "course_manager"])?;
+    req.validate()
+        .map_err(|e| AppError::Validation(format!("Data tugas tidak valid: {e}")))?;
+
+    let exists = db
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT id FROM courses WHERE id = $1 AND status != 'archived'",
+            [course_id.into()],
+        ))
+        .await?;
+    if exists.is_none() {
+        return Err(AppError::NotFound("Course tidak ditemukan".to_string()));
+    }
+
+    let max_score = req.max_score.unwrap_or(100.0);
+    if !max_score.is_finite() || max_score <= 0.0 {
+        return Err(AppError::Validation("Skor maksimal tugas harus lebih dari 0".to_string()));
+    }
+
+    let criteria = req.rubric_criteria.unwrap_or_default();
+    if !criteria.is_empty() {
+        validate_rubric_criteria(&criteria)?;
+    }
+
+    let txn = db.begin().await?;
+    let rubric_id = if !criteria.is_empty() {
+        let rid = Uuid::now_v7();
+        let rname = req
+            .rubric_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Rubrik Penilaian Berbobot")
+            .to_string();
+        txn.execute_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "INSERT INTO rubrics (id, name, description, version, created_by) VALUES ($1, $2, '', 1, $3)",
+            [rid.into(), rname.into(), user.user_id.into()],
+        ))
+        .await?;
+        for (idx, c) in criteria.iter().enumerate() {
+            txn.execute_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "INSERT INTO rubric_criteria (id, rubric_id, criterion_name, weight, max_points, description, order_index) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+                [
+                    Uuid::now_v7().into(),
+                    rid.into(),
+                    c.criterion_name.trim().into(),
+                    c.weight.into(),
+                    c.max_points.unwrap_or(100.0).into(),
+                    c.description.clone().unwrap_or_default().into(),
+                    ((idx + 1) as i32).into(),
+                ],
+            ))
+            .await?;
+        }
+        Some(rid)
+    } else {
+        None
+    };
+
+    let assignment_id = Uuid::now_v7();
+    txn.execute_raw(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        r#"
+        INSERT INTO assignments (id, course_id, module_id, rubric_id, title, description, deadline_at, max_score)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        "#,
+        [
+            assignment_id.into(),
+            course_id.into(),
+            req.module_id.into(),
+            rubric_id.into(),
+            req.title.trim().into(),
+            req.description.unwrap_or_default().into(),
+            req.deadline_at.into(),
+            max_score.into(),
+        ],
+    ))
+    .await?;
+
+    txn.commit().await?;
+    load_assignment_dto(db, assignment_id).await
+}
+
+pub async fn update_assignment(
+    db: &DatabaseConnection,
+    user: &AuthUser,
+    assignment_id: Uuid,
+    req: UpsertAssignmentRequest,
+) -> AppResult<AssignmentDto> {
+    require_any_role(user, &["super_admin", "admin", "course_manager"])?;
+    req.validate()
+        .map_err(|e| AppError::Validation(format!("Data tugas tidak valid: {e}")))?;
+
+    let existing = db
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT rubric_id, description, module_id, deadline_at, max_score::float8 AS max_score FROM assignments WHERE id = $1",
+            [assignment_id.into()],
+        ))
+        .await?
+        .ok_or_else(|| AppError::NotFound("Tugas tidak ditemukan".to_string()))?;
+
+    let existing_rubric_id: Option<Uuid> = existing.try_get("", "rubric_id")?;
+    let existing_desc: String = existing.try_get("", "description")?;
+    let existing_module_id: Option<Uuid> = existing.try_get("", "module_id")?;
+    let existing_max_score: f64 = existing.try_get("", "max_score")?;
+
+    let max_score = req.max_score.unwrap_or(existing_max_score);
+    if !max_score.is_finite() || max_score <= 0.0 {
+        return Err(AppError::Validation("Skor maksimal tugas harus lebih dari 0".to_string()));
+    }
+
+    let txn = db.begin().await?;
+    let next_rubric_id = match req.rubric_criteria {
+        Some(criteria) if !criteria.is_empty() => {
+            validate_rubric_criteria(&criteria)?;
+            let next_version = if let Some(prev_rid) = existing_rubric_id {
+                let vrow = txn
+                    .query_one_raw(Statement::from_sql_and_values(
+                        DbBackend::Postgres,
+                        "SELECT version FROM rubrics WHERE id = $1",
+                        [prev_rid.into()],
+                    ))
+                    .await?;
+                vrow.and_then(|r| r.try_get::<i32>("", "version").ok())
+                    .unwrap_or(1)
+                    + 1
+            } else {
+                1
+            };
+            let new_rid = Uuid::now_v7();
+            let rname = req
+                .rubric_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("Rubrik Penilaian Berbobot")
+                .to_string();
+            txn.execute_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "INSERT INTO rubrics (id, name, description, version, created_by) VALUES ($1, $2, '', $3, $4)",
+                [new_rid.into(), rname.into(), next_version.into(), user.user_id.into()],
+            ))
+            .await?;
+            for (idx, c) in criteria.iter().enumerate() {
+                txn.execute_raw(Statement::from_sql_and_values(
+                    DbBackend::Postgres,
+                    "INSERT INTO rubric_criteria (id, rubric_id, criterion_name, weight, max_points, description, order_index) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+                    [
+                        Uuid::now_v7().into(),
+                        new_rid.into(),
+                        c.criterion_name.trim().into(),
+                        c.weight.into(),
+                        c.max_points.unwrap_or(100.0).into(),
+                        c.description.clone().unwrap_or_default().into(),
+                        ((idx + 1) as i32).into(),
+                    ],
+                ))
+                .await?;
+            }
+            Some(new_rid)
+        }
+        Some(_) => None,
+        None => {
+            if let (Some(prev_rid), Some(rname)) = (
+                existing_rubric_id,
+                req.rubric_name.as_deref().map(str::trim).filter(|s| !s.is_empty()),
+            ) {
+                txn.execute_raw(Statement::from_sql_and_values(
+                    DbBackend::Postgres,
+                    "UPDATE rubrics SET name = $1 WHERE id = $2",
+                    [rname.into(), prev_rid.into()],
+                ))
+                .await?;
+            }
+            existing_rubric_id
+        }
+    };
+
+    txn.execute_raw(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        r#"
+        UPDATE assignments
+        SET title = $1, description = $2, module_id = $3, rubric_id = $4,
+            deadline_at = $5, max_score = $6
+        WHERE id = $7
+        "#,
+        [
+            req.title.trim().into(),
+            req.description.unwrap_or(existing_desc).into(),
+            req.module_id.or(existing_module_id).into(),
+            next_rubric_id.into(),
+            req.deadline_at.into(),
+            max_score.into(),
+            assignment_id.into(),
+        ],
+    ))
+    .await?;
+
+    txn.commit().await?;
+    load_assignment_dto(db, assignment_id).await
+}
+
+pub async fn delete_assignment(
+    db: &DatabaseConnection,
+    user: &AuthUser,
+    assignment_id: Uuid,
+) -> AppResult<()> {
+    require_any_role(user, &["super_admin", "admin", "course_manager"])?;
+    let res = db
+        .execute_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "DELETE FROM assignments WHERE id = $1",
+            [assignment_id.into()],
+        ))
+        .await?;
+    if res.rows_affected() == 0 {
+        return Err(AppError::NotFound("Tugas tidak ditemukan".to_string()));
+    }
+    Ok(())
+}
+
+fn validate_quiz_questions(questions: &[QuizQuestionInput]) -> AppResult<()> {
+    if questions.is_empty() {
+        return Err(AppError::Validation(
+            "Kuis wajib memiliki minimal 1 pertanyaan".to_string(),
+        ));
+    }
+    for (i, q) in questions.iter().enumerate() {
+        if q.question_text.trim().is_empty() {
+            return Err(AppError::Validation(format!(
+                "Teks pertanyaan ke-{} tidak boleh kosong",
+                i + 1
+            )));
+        }
+        if q.options.len() < 2 {
+            return Err(AppError::Validation(format!(
+                "Pertanyaan ke-{} minimal memiliki 2 pilihan jawaban",
+                i + 1
+            )));
+        }
+        if q.options.iter().any(|o| o.trim().is_empty()) {
+            return Err(AppError::Validation(format!(
+                "Semua pilihan jawaban pada pertanyaan ke-{} wajib diisi",
+                i + 1
+            )));
+        }
+        if q.correct_option_index < 0 || q.correct_option_index as usize >= q.options.len() {
+            return Err(AppError::Validation(format!(
+                "Kunci jawaban pada pertanyaan ke-{} tidak valid",
+                i + 1
+            )));
+        }
+    }
+    Ok(())
+}
+
+pub async fn get_quiz_manage(
+    db: &DatabaseConnection,
+    user: &AuthUser,
+    quiz_id: Uuid,
+) -> AppResult<CourseQuizManageDto> {
+    require_any_role(user, &["super_admin", "admin", "course_manager"])?;
+    let qr = db
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            r#"
+            SELECT id, course_id, module_id, title, description,
+                   passing_score::float8 AS passing_score, time_limit_minutes
+            FROM lms_quizzes
+            WHERE id = $1
+            "#,
+            [quiz_id.into()],
+        ))
+        .await?
+        .ok_or_else(|| AppError::NotFound("Kuis tidak ditemukan".to_string()))?;
+
+    let qrows = db
+        .query_all_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            r#"
+            SELECT id, question_text, options_json, correct_option_index, explanation, order_index
+            FROM lms_quiz_questions
+            WHERE quiz_id = $1
+            ORDER BY order_index ASC
+            "#,
+            [quiz_id.into()],
+        ))
+        .await?;
+
+    let mut questions = Vec::with_capacity(qrows.len());
+    for row in qrows {
+        let opts_val: serde_json::Value = row.try_get("", "options_json")?;
+        let options: Vec<String> = serde_json::from_value(opts_val).unwrap_or_default();
+        questions.push(QuizQuestionManageDto {
+            id: row.try_get("", "id")?,
+            question_text: row.try_get("", "question_text")?,
+            options,
+            correct_option_index: row.try_get("", "correct_option_index")?,
+            explanation: row.try_get("", "explanation")?,
+            order_index: row.try_get("", "order_index")?,
+        });
+    }
+
+    Ok(CourseQuizManageDto {
+        id: qr.try_get("", "id")?,
+        course_id: qr.try_get("", "course_id")?,
+        module_id: qr.try_get("", "module_id")?,
+        title: qr.try_get("", "title")?,
+        description: qr.try_get("", "description")?,
+        passing_score: qr.try_get("", "passing_score")?,
+        time_limit_minutes: qr.try_get("", "time_limit_minutes")?,
+        questions,
+    })
+}
+
+pub async fn create_quiz(
+    db: &DatabaseConnection,
+    user: &AuthUser,
+    course_id: Uuid,
+    req: UpsertQuizRequest,
+) -> AppResult<CourseQuizManageDto> {
+    require_any_role(user, &["super_admin", "admin", "course_manager"])?;
+    req.validate()
+        .map_err(|e| AppError::Validation(format!("Data kuis tidak valid: {e}")))?;
+    validate_quiz_questions(&req.questions)?;
+
+    let exists = db
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT id FROM courses WHERE id = $1 AND status != 'archived'",
+            [course_id.into()],
+        ))
+        .await?;
+    if exists.is_none() {
+        return Err(AppError::NotFound("Course tidak ditemukan".to_string()));
+    }
+
+    let passing_score = req.passing_score.unwrap_or(75.0);
+    if !(0.0..=100.0).contains(&passing_score) {
+        return Err(AppError::Validation(
+            "KKM kuis harus antara 0 dan 100".to_string(),
+        ));
+    }
+    let time_limit_minutes = req.time_limit_minutes.unwrap_or(15).max(1);
+
+    let txn = db.begin().await?;
+    let quiz_id = Uuid::now_v7();
+    txn.execute_raw(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        r#"
+        INSERT INTO lms_quizzes (id, course_id, module_id, title, description, passing_score, time_limit_minutes)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        "#,
+        [
+            quiz_id.into(),
+            course_id.into(),
+            req.module_id.into(),
+            req.title.trim().into(),
+            req.description.unwrap_or_default().into(),
+            passing_score.into(),
+            time_limit_minutes.into(),
+        ],
+    ))
+    .await?;
+
+    for (idx, q) in req.questions.iter().enumerate() {
+        let trimmed_opts: Vec<String> = q.options.iter().map(|o| o.trim().to_string()).collect();
+        let options_json = serde_json::to_string(&trimmed_opts).unwrap_or_else(|_| "[]".to_string());
+        txn.execute_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            r#"
+            INSERT INTO lms_quiz_questions (id, quiz_id, question_text, options_json, correct_option_index, explanation, order_index)
+            VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7)
+            "#,
+            [
+                Uuid::now_v7().into(),
+                quiz_id.into(),
+                q.question_text.trim().into(),
+                options_json.into(),
+                q.correct_option_index.into(),
+                q.explanation.clone().unwrap_or_default().into(),
+                ((idx + 1) as i32).into(),
+            ],
+        ))
+        .await?;
+    }
+
+    txn.commit().await?;
+    get_quiz_manage(db, user, quiz_id).await
+}
+
+pub async fn update_quiz(
+    db: &DatabaseConnection,
+    user: &AuthUser,
+    quiz_id: Uuid,
+    req: UpsertQuizRequest,
+) -> AppResult<CourseQuizManageDto> {
+    require_any_role(user, &["super_admin", "admin", "course_manager"])?;
+    req.validate()
+        .map_err(|e| AppError::Validation(format!("Data kuis tidak valid: {e}")))?;
+    validate_quiz_questions(&req.questions)?;
+
+    let existing = db
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT module_id, description, passing_score::float8 AS passing_score, time_limit_minutes FROM lms_quizzes WHERE id = $1",
+            [quiz_id.into()],
+        ))
+        .await?
+        .ok_or_else(|| AppError::NotFound("Kuis tidak ditemukan".to_string()))?;
+
+    let existing_module_id: Option<Uuid> = existing.try_get("", "module_id")?;
+    let existing_desc: String = existing.try_get("", "description")?;
+    let existing_passing: f64 = existing.try_get("", "passing_score")?;
+    let existing_time: i32 = existing.try_get("", "time_limit_minutes")?;
+
+    let passing_score = req.passing_score.unwrap_or(existing_passing);
+    if !(0.0..=100.0).contains(&passing_score) {
+        return Err(AppError::Validation(
+            "KKM kuis harus antara 0 dan 100".to_string(),
+        ));
+    }
+    let time_limit_minutes = req.time_limit_minutes.unwrap_or(existing_time).max(1);
+
+    let txn = db.begin().await?;
+    txn.execute_raw(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        r#"
+        UPDATE lms_quizzes
+        SET title = $1, description = $2, module_id = $3, passing_score = $4, time_limit_minutes = $5
+        WHERE id = $6
+        "#,
+        [
+            req.title.trim().into(),
+            req.description.unwrap_or(existing_desc).into(),
+            req.module_id.or(existing_module_id).into(),
+            passing_score.into(),
+            time_limit_minutes.into(),
+            quiz_id.into(),
+        ],
+    ))
+    .await?;
+
+    txn.execute_raw(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "DELETE FROM lms_quiz_questions WHERE quiz_id = $1",
+        [quiz_id.into()],
+    ))
+    .await?;
+
+    for (idx, q) in req.questions.iter().enumerate() {
+        let trimmed_opts: Vec<String> = q.options.iter().map(|o| o.trim().to_string()).collect();
+        let options_json = serde_json::to_string(&trimmed_opts).unwrap_or_else(|_| "[]".to_string());
+        txn.execute_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            r#"
+            INSERT INTO lms_quiz_questions (id, quiz_id, question_text, options_json, correct_option_index, explanation, order_index)
+            VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7)
+            "#,
+            [
+                Uuid::now_v7().into(),
+                quiz_id.into(),
+                q.question_text.trim().into(),
+                options_json.into(),
+                q.correct_option_index.into(),
+                q.explanation.clone().unwrap_or_default().into(),
+                ((idx + 1) as i32).into(),
+            ],
+        ))
+        .await?;
+    }
+
+    txn.commit().await?;
+    get_quiz_manage(db, user, quiz_id).await
+}
+
+pub async fn delete_quiz(
+    db: &DatabaseConnection,
+    user: &AuthUser,
+    quiz_id: Uuid,
+) -> AppResult<()> {
+    require_any_role(user, &["super_admin", "admin", "course_manager"])?;
+    let res = db
+        .execute_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "DELETE FROM lms_quizzes WHERE id = $1",
+            [quiz_id.into()],
+        ))
+        .await?;
+    if res.rows_affected() == 0 {
+        return Err(AppError::NotFound("Kuis tidak ditemukan".to_string()));
+    }
+    Ok(())
 }

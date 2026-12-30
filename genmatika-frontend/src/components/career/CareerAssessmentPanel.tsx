@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import {
   ArrowLeft,
   BookOpen,
@@ -16,6 +17,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { SectionPlaceholder } from "@/components/ui/page-placeholder";
 import { CareerRadarChart } from "@/components/career/CareerRadarChart";
 import {
   useGetAssessmentTypesQuery,
@@ -45,6 +47,14 @@ const REVIEW_LABEL: Record<string, { label: string; variant: "warning" | "succes
 };
 
 export function CareerAssessmentPanel({ canTakeAssessment }: Props) {
+  const pathname = usePathname();
+  const wsPrefix = pathname.startsWith("/admin")
+    ? "/admin"
+    : pathname.startsWith("/school")
+      ? "/school"
+      : pathname.startsWith("/portal")
+        ? "/portal"
+        : "";
   const [view, setView] = useState<View>({ kind: "catalog" });
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [error, setError] = useState<string | null>(null);
@@ -135,9 +145,7 @@ export function CareerAssessmentPanel({ canTakeAssessment }: Props) {
               </CardHeader>
               <CardContent className="space-y-3">
                 {typesLoading && (
-                  <div className="flex items-center gap-2 text-sm text-[var(--text-muted)]">
-                    <Loader2 className="h-4 w-4 animate-spin" /> Memuat instrumen...
-                  </div>
+                  <SectionPlaceholder layout="cards" rows={3} label="Memuat instrumen asesmen..." />
                 )}
                 {typesRes?.data?.map((type) => (
                   <div
@@ -374,7 +382,7 @@ export function CareerAssessmentPanel({ canTakeAssessment }: Props) {
                         ))}
                         {rec.recommended_course_id && (
                           <Link
-                            href={`/learning?course=${rec.recommended_course_id}`}
+                            href={`${wsPrefix}/learning?course=${rec.recommended_course_id}`}
                             className="ml-auto inline-flex items-center gap-1 text-[11px] font-semibold text-[#1688D4] hover:underline"
                           >
                             <BookOpen className="h-3 w-3" />

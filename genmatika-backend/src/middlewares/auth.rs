@@ -157,7 +157,7 @@ where
         let ctx = AppContext::from_ref(state);
         let cfg = JwtConfig::from_ctx(&ctx);
 
-        // Extract JWT from Authorization Bearer header first, fallback to HttpOnly cookie
+        // Extract JWT from Authorization Bearer header first; if missing or stale, fallback to HttpOnly cookie
         let bearer_token = parts
             .headers
             .get(AUTHORIZATION)
@@ -167,18 +167,25 @@ where
             .filter(|s| !s.is_empty())
             .map(ToOwned::to_owned);
 
-        let token = if let Some(t) = bearer_token {
-            t
-        } else {
-            let jar = CookieJar::from_headers(&parts.headers);
-            jar.get(ACCESS_COOKIE_NAME)
-                .map(|c| c.value().to_string())
-                .ok_or_else(|| {
-                    AppError::Unauthorized("Autentikasi diperlukan untuk mengakses endpoint ini".to_string())
-                })?
-        };
+        let jar = CookieJar::from_headers(&parts.headers);
+        let cookie_token = jar
+            .get(ACCESS_COOKIE_NAME)
+            .map(|c| c.value().trim().to_string())
+            .filter(|s| !s.is_empty());
 
-        let claims = verify_token(&token, TokenKind::Access, &cfg)?;
+        let claims = match (bearer_token.as_deref(), cookie_token.as_deref()) {
+            (Some(bearer), Some(cookie)) if bearer != cookie => {
+                verify_token(bearer, TokenKind::Access, &cfg)
+                    .or_else(|_| verify_token(cookie, TokenKind::Access, &cfg))?
+            }
+            (Some(bearer), _) => verify_token(bearer, TokenKind::Access, &cfg)?,
+            (None, Some(cookie)) => verify_token(cookie, TokenKind::Access, &cfg)?,
+            (None, None) => {
+                return Err(AppError::Unauthorized(
+                    "Autentikasi diperlukan untuk mengakses endpoint ini".to_string(),
+                ));
+            }
+        };
         let user_id = Uuid::parse_str(&claims.sub)
             .map_err(|_| AppError::Unauthorized("Token tidak valid".to_string()))?;
 

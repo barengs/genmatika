@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { SectionPlaceholder } from "@/components/ui/page-placeholder";
 import {
   useAssistContentWithAiMutation,
   useCreateChallengeMutation,
@@ -56,10 +57,24 @@ export function InspireEditor() {
   const [resolveNotes, setResolveNotes] = useState<Record<string, string>>({});
   const [takeDown, setTakeDown] = useState<Record<string, boolean>>({});
 
-  const { data: quotesRes } = useGetQuotesQuery({ page: 1, per_page: 20, status: "published" });
-  const { data: storiesRes } = useGetStoriesQuery({ page: 1, per_page: 20, status: "published" });
-  const { data: challengesRes } = useGetChallengesQuery({ page: 1, per_page: 20 });
-  const { data: reportsRes } = useGetReportsQuery({ page: 1, per_page: 30 });
+  const { data: quotesRes, isLoading: quotesLoading } = useGetQuotesQuery({
+    page: 1,
+    per_page: 20,
+    status: "published",
+  });
+  const { data: storiesRes, isLoading: storiesLoading } = useGetStoriesQuery({
+    page: 1,
+    per_page: 20,
+    status: "published",
+  });
+  const { data: challengesRes, isLoading: challengesLoading } = useGetChallengesQuery({
+    page: 1,
+    per_page: 20,
+  });
+  const { data: reportsRes, isLoading: reportsLoading } = useGetReportsQuery({
+    page: 1,
+    per_page: 30,
+  });
   const [createQuote, { isLoading: savingQuote }] = useCreateQuoteMutation();
   const [createStory, { isLoading: savingStory }] = useCreateStoryMutation();
   const [createChallenge, { isLoading: savingChallenge }] = useCreateChallengeMutation();
@@ -279,8 +294,12 @@ export function InspireEditor() {
             <Badge variant="warning">{(reportsRes?.data ?? []).filter((r) => r.status === "open").length} menunggu</Badge>
           </CardHeader>
           <CardContent className="space-y-3">
-            {(reportsRes?.data ?? []).length === 0 && <p className="text-sm text-[var(--text-muted)]">Antrean laporan kosong.</p>}
-            {reportsRes?.data?.map((report) => (
+            {reportsLoading ? (
+              <SectionPlaceholder layout="list" rows={3} label="Memuat antrean laporan..." />
+            ) : (reportsRes?.data ?? []).length === 0 ? (
+              <p className="text-sm text-[var(--text-muted)]">Antrean laporan kosong.</p>
+            ) : null}
+            {!reportsLoading && reportsRes?.data?.map((report) => (
               <div key={report.id} className="rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
@@ -369,7 +388,11 @@ export function InspireEditor() {
           <Card className="lg:col-span-7">
             <CardHeader><CardTitle>Kutipan Terpublikasi</CardTitle></CardHeader>
             <CardContent className="space-y-2">
-              {(quotesRes?.data ?? []).map((q) => (
+              {quotesLoading ? (
+                <SectionPlaceholder layout="list" rows={3} label="Memuat daftar kutipan..." />
+              ) : (quotesRes?.data ?? []).length === 0 ? (
+                <p className="text-sm text-[var(--text-muted)]">Belum ada kutipan terpublikasi.</p>
+              ) : (quotesRes?.data ?? []).map((q) => (
                 <div key={q.id} className="rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3">
                   <p className="text-sm text-[var(--text-primary)]">“{q.content}”</p>
                   <div className="mt-1.5 flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
@@ -419,7 +442,11 @@ export function InspireEditor() {
           <Card className="lg:col-span-7">
             <CardHeader><CardTitle>Kisah Terpublikasi</CardTitle></CardHeader>
             <CardContent className="space-y-2">
-              {(storiesRes?.data ?? []).map((s) => (
+              {storiesLoading ? (
+                <SectionPlaceholder layout="list" rows={3} label="Memuat daftar kisah..." />
+              ) : (storiesRes?.data ?? []).length === 0 ? (
+                <p className="text-sm text-[var(--text-muted)]">Belum ada kisah terpublikasi.</p>
+              ) : (storiesRes?.data ?? []).map((s) => (
                 <div key={s.id} className="rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-semibold">{s.title}</span>
@@ -479,7 +506,11 @@ export function InspireEditor() {
           <Card className="lg:col-span-7">
             <CardHeader><CardTitle>Daftar Tantangan</CardTitle></CardHeader>
             <CardContent className="space-y-2">
-              {(challengesRes?.data ?? []).map((c) => (
+              {challengesLoading ? (
+                <SectionPlaceholder layout="list" rows={3} label="Memuat daftar tantangan..." />
+              ) : (challengesRes?.data ?? []).length === 0 ? (
+                <p className="text-sm text-[var(--text-muted)]">Belum ada tantangan.</p>
+              ) : (challengesRes?.data ?? []).map((c) => (
                 <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3">
                   <div>
                     <span className="text-sm font-semibold">{c.title}</span>

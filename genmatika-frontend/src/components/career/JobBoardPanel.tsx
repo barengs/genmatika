@@ -17,6 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { SectionPlaceholder } from "@/components/ui/page-placeholder";
 import {
   useApplyToJobMutation,
   useCreateJobMutation,
@@ -27,6 +28,7 @@ import {
   useUpdateApplicationStatusMutation,
   useUpdateJobMutation,
 } from "@/store/api/baseApi";
+import { useAppSelector } from "@/store";
 import type { TableQueryParams } from "@/lib/types";
 import { getApiErrorMessage } from "@/lib/api-error";
 import { notify } from "@/lib/notify";
@@ -35,6 +37,7 @@ import { formatShortDate } from "@/lib/utils";
 interface Props {
   isRecruiter: boolean;
   canApply: boolean;
+  isAdminManage?: boolean;
 }
 
 const JOB_TYPES: Record<string, string> = {
@@ -56,8 +59,12 @@ const APP_STATUS: Record<string, { label: string; variant: "warning" | "info" | 
   rejected: { label: "Ditolak", variant: "danger" },
 };
 
-export function JobBoardPanel({ isRecruiter, canApply }: Props) {
-  const [tab, setTab] = useState<"jobs" | "applications" | "manage">("jobs");
+export function JobBoardPanel({ isRecruiter, canApply, isAdminManage = false }: Props) {
+  const currentUserId = useAppSelector((s) => s.auth.user?.id);
+  const canManageJobs = isRecruiter || isAdminManage;
+  const [tab, setTab] = useState<"jobs" | "applications" | "manage">(
+    isAdminManage ? "manage" : "jobs",
+  );
   const [search, setSearch] = useState("");
   const [jobType, setJobType] = useState("");
   const [workMode, setWorkMode] = useState("");
@@ -81,24 +88,31 @@ export function JobBoardPanel({ isRecruiter, canApply }: Props) {
 
   const listParams: TableQueryParams = {
     page: 1,
-    per_page: 30,
+    per_page: 50,
     search: search || undefined,
     job_type: jobType || undefined,
     work_mode: workMode || undefined,
   };
   const { data: jobsRes, isLoading } = useGetJobsQuery(listParams);
-  const myJobsRes = useGetJobsQuery({ page: 1, per_page: 30, mine: true }, { skip: !isRecruiter });
+  const myJobsRes = useGetJobsQuery(
+    { page: 1, per_page: 50, mine: true },
+    { skip: !isRecruiter || isAdminManage },
+  );
   const { data: jobDetailRes } = useGetJobQuery(selectedId ?? "", { skip: !selectedId });
   const { data: applicationsRes } = useGetJobApplicationsQuery({ page: 1, per_page: 50 });
-  const { data: myAlumniProfile } = useGetMyAlumniProfileQuery();
+  const { data: myAlumniProfile } = useGetMyAlumniProfileQuery(undefined, { skip: !canApply });
   const [applyToJob, { isLoading: applying }] = useApplyToJobMutation();
   const [createJob, { isLoading: creating }] = useCreateJobMutation();
   const [updateJob] = useUpdateJobMutation();
   const [updateStatus] = useUpdateApplicationStatusMutation();
 
   const jobs = jobsRes?.data ?? [];
+  const managedJobs = isAdminManage ? jobs : (myJobsRes.data?.data ?? []);
   const detail = jobDetailRes?.data;
   const applications = applicationsRes?.data ?? [];
+  const ownApplications = currentUserId
+    ? applications.filter((a) => a.applicant_id === currentUserId)
+    : applications;
 
   const handleApply = async () => {
     if (!selectedId) return;
@@ -174,8 +188,8 @@ export function JobBoardPanel({ isRecruiter, canApply }: Props) {
       <div className="flex flex-wrap gap-2 border-b border-[var(--border-subtle)] pb-3">
         {[
           { key: "jobs" as const, label: `Papan Lowongan (${jobsRes?.meta?.total ?? 0})`, icon: BriefcaseBusiness },
-          ...(canApply ? [{ key: "applications" as const, label: `Lamaran Saya (${applications.length})`, icon: ClipboardCheck }] : []),
-          ...(isRecruiter ? [{ key: "manage" as const, label: `Lowongan Saya (${myJobsRes.data?.data?.length ?? 0})`, icon: Building2 }] : []),
+          ...(canApply ? [{ key: "applications" as const, label: `Lamaran Saya (${ownApplications.length})`, icon: ClipboardCheck }] : []),
+          ...(canManageJobs ? [{ key: "manage" as const, label: `${isAdminManage ? "Kelola Lowongan & Pelamar" : "Lowongan Saya"} (${managedJobs.length})`, icon: Building2 }] : []),
         ].map((item) => (
           <button
             key={item.key}
@@ -190,14 +204,14 @@ export function JobBoardPanel({ isRecruiter, canApply }: Props) {
             <item.icon className="h-4 w-4" /> {item.label}
           </button>
         ))}
-        {isRecruiter && (
+        {canManageJobs && (
           <Button variant="cta" size="sm" className="ml-auto" onClick={() => setCreateOpen((v) => !v)}>
             <Plus className="h-4 w-4" /> Pasang Lowongan
           </Button>
         )}
       </div>
 
-      {createOpen && isRecruiter && (
+      {createOpen && canManageJobs && (
         <Card>
           <CardHeader><CardTitle>Pasang Lowongan Baru</CardTitle></CardHeader>
           <CardContent>
@@ -274,7 +288,9 @@ export function JobBoardPanel({ isRecruiter, canApply }: Props) {
                 {Object.entries(WORK_MODES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
             </div>
-            {isLoading && <p className="text-sm text-[var(--text-muted)]">Memuat lowongan...</p>}
+            {isLoading && (
+              <SectionPlaceholder layout="list" rows={4} label="Memuat daftar lowongan..." />
+            )}
             {jobs.map((job) => (
               <button
                 key={job.id}
@@ -353,12 +369,12 @@ export function JobBoardPanel({ isRecruiter, canApply }: Props) {
         </div>
       )}
 
-      {tab === "applications" && (
+      {tab === "applications" && canApply && (
         <Card>
           <CardHeader><CardTitle>Riwayat Lamaran Saya</CardTitle></CardHeader>
           <CardContent className="space-y-2">
-            {applications.length === 0 && <p className="text-sm text-[var(--text-muted)]">Belum ada lamaran.</p>}
-            {applications.map((app) => {
+            {ownApplications.length === 0 && <p className="text-sm text-[var(--text-muted)]">Belum ada lamaran.</p>}
+            {ownApplications.map((app) => {
               const status = APP_STATUS[app.status] ?? { label: app.status, variant: "outline" as const };
               return (
                 <div key={app.id} className="rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5">
@@ -377,9 +393,9 @@ export function JobBoardPanel({ isRecruiter, canApply }: Props) {
         </Card>
       )}
 
-      {tab === "manage" && isRecruiter && (
+      {tab === "manage" && canManageJobs && (
         <div className="space-y-3">
-          {(myJobsRes.data?.data ?? []).map((job) => (
+          {managedJobs.map((job) => (
             <Card key={job.id}>
               <CardHeader>
                 <CardTitle className="text-sm">{job.title}</CardTitle>
@@ -450,8 +466,8 @@ export function JobBoardPanel({ isRecruiter, canApply }: Props) {
               </CardContent>
             </Card>
           ))}
-          {(myJobsRes.data?.data ?? []).length === 0 && (
-            <Card><CardContent><p className="text-sm text-[var(--text-muted)]">Anda belum memasang lowongan.</p></CardContent></Card>
+          {managedJobs.length === 0 && (
+            <Card><CardContent><p className="text-sm text-[var(--text-muted)]">Belum ada lowongan yang tersedia untuk dikelola.</p></CardContent></Card>
           )}
         </div>
       )}

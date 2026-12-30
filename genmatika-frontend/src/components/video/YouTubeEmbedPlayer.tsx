@@ -175,14 +175,18 @@ export function YouTubeEmbedPlayer({
             <Youtube className="h-4 w-4 text-[#DC2626]" />
             YouTube External Player
           </span>
-          <span className="inline-flex items-center gap-1 text-[var(--text-muted)]">
-            <Clock className="h-3.5 w-3.5" />
-            Progres tonton: {Math.floor(watched / 60)}m {watched % 60}d
-          </span>
+          {onSyncProgress && (
+            <span className="inline-flex items-center gap-1 text-[var(--text-muted)]">
+              <Clock className="h-3.5 w-3.5" />
+              Progres tonton: {Math.floor(watched / 60)}m {watched % 60}d
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
-          {isCompleted ? (
+          {!onSyncProgress && !isCompleted ? (
+            <Badge variant="outline">Mode Pratinjau Video</Badge>
+          ) : isCompleted ? (
             <Badge variant="success" className="gap-1">
               <CheckCircle2 className="h-3.5 w-3.5" />
               Selesai Dipelajari

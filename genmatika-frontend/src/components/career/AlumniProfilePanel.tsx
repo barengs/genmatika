@@ -20,6 +20,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { SectionPlaceholder } from "@/components/ui/page-placeholder";
 import {
   useCreatePortfolioMutation,
   useDeletePortfolioMutation,
@@ -74,8 +75,8 @@ export function AlumniProfilePanel({ isAlumni, canBePublic }: Props) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [portfolio, setPortfolio] = useState<UpsertPortfolioRequest>(EMPTY_PORTFOLIO);
 
-  const { data: profileRes, refetch } = useGetMyAlumniProfileQuery();
-  const { data: portfoliosRes } = useGetMyPortfoliosQuery();
+  const { data: profileRes, isLoading: profileLoading, refetch } = useGetMyAlumniProfileQuery();
+  const { data: portfoliosRes, isLoading: portfoliosLoading } = useGetMyPortfoliosQuery();
   const [saveProfile, { isLoading: saving }] = useUpsertMyAlumniProfileMutation();
   const [setVisibility, { isLoading: toggling }] = useSetAlumniVisibilityMutation();
   const [recordConsent, { isLoading: consenting }] = useRecordConsentMutation();
@@ -295,90 +296,96 @@ export function AlumniProfilePanel({ isAlumni, canBePublic }: Props) {
               </Badge>
             </CardHeader>
             <CardContent>
-              {!isAlumni && (
-                <p className="mb-3 text-xs text-[var(--text-muted)]">
-                  Anda tidak memiliki peran alumni. Profil dapat dilihat tetapi tidak dapat disimpan.
-                </p>
+              {profileLoading && !profile ? (
+                <SectionPlaceholder layout="form" rows={5} label="Memuat profil alumni..." />
+              ) : (
+                <>
+                  {!isAlumni && (
+                    <p className="mb-3 text-xs text-[var(--text-muted)]">
+                      Anda tidak memiliki peran alumni. Profil dapat dilihat tetapi tidak dapat disimpan.
+                    </p>
+                  )}
+                  <form onSubmit={handleSave} className="space-y-3">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold">Tahun Wisuda</label>
+                        <Input
+                          type="number"
+                          min={1980}
+                          max={2100}
+                          value={form.graduation_batch}
+                          onChange={(e) => setForm({ ...form, graduation_batch: e.target.value })}
+                          placeholder="2025"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold">Headline</label>
+                        <Input value={form.headline} onChange={(e) => setForm({ ...form, headline: e.target.value })} placeholder="Junior Backend Engineer" />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold">Pekerjaan Saat Ini</label>
+                        <Input value={form.current_role} onChange={(e) => setForm({ ...form, current_role: e.target.value })} />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold">Perusahaan / Kampus</label>
+                        <Input value={form.company_or_campus} onChange={(e) => setForm({ ...form, company_or_campus: e.target.value })} />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold">Domisili</label>
+                        <Input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} placeholder="Bandung" />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold">URL Foto Profil</label>
+                        <Input value={form.avatar_url} onChange={(e) => setForm({ ...form, avatar_url: e.target.value })} placeholder="https://..." />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold">Tentang Saya</label>
+                      <textarea
+                        rows={3}
+                        value={form.bio}
+                        onChange={(e) => setForm({ ...form, bio: e.target.value })}
+                        className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold">Keahlian (pisah koma)</label>
+                      <Input value={form.skills} onChange={(e) => setForm({ ...form, skills: e.target.value })} placeholder="Rust, PostgreSQL, Desain UI" />
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold">LinkedIn</label>
+                        <Input value={form.linkedin_url} onChange={(e) => setForm({ ...form, linkedin_url: e.target.value })} />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold">GitHub</label>
+                        <Input value={form.github_url} onChange={(e) => setForm({ ...form, github_url: e.target.value })} />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold">Website</label>
+                        <Input value={form.website_url} onChange={(e) => setForm({ ...form, website_url: e.target.value })} />
+                      </div>
+                    </div>
+                    <label className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={form.is_open_to_work}
+                        onChange={(e) => setForm({ ...form, is_open_to_work: e.target.checked })}
+                        className="h-4 w-4 accent-[#1688D4]"
+                      />
+                      Open to Work / Internship
+                    </label>
+                    {isAlumni && (
+                      <div className="flex justify-end border-t border-[var(--border-subtle)] pt-3">
+                        <Button type="submit" variant="electric" size="sm" disabled={saving}>
+                          {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                          Simpan Profil
+                        </Button>
+                      </div>
+                    )}
+                  </form>
+                </>
               )}
-              <form onSubmit={handleSave} className="space-y-3">
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold">Tahun Wisuda</label>
-                    <Input
-                      type="number"
-                      min={1980}
-                      max={2100}
-                      value={form.graduation_batch}
-                      onChange={(e) => setForm({ ...form, graduation_batch: e.target.value })}
-                      placeholder="2025"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold">Headline</label>
-                    <Input value={form.headline} onChange={(e) => setForm({ ...form, headline: e.target.value })} placeholder="Junior Backend Engineer" />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold">Pekerjaan Saat Ini</label>
-                    <Input value={form.current_role} onChange={(e) => setForm({ ...form, current_role: e.target.value })} />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold">Perusahaan / Kampus</label>
-                    <Input value={form.company_or_campus} onChange={(e) => setForm({ ...form, company_or_campus: e.target.value })} />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold">Domisili</label>
-                    <Input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} placeholder="Bandung" />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold">URL Foto Profil</label>
-                    <Input value={form.avatar_url} onChange={(e) => setForm({ ...form, avatar_url: e.target.value })} placeholder="https://..." />
-                  </div>
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold">Tentang Saya</label>
-                  <textarea
-                    rows={3}
-                    value={form.bio}
-                    onChange={(e) => setForm({ ...form, bio: e.target.value })}
-                    className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold">Keahlian (pisah koma)</label>
-                  <Input value={form.skills} onChange={(e) => setForm({ ...form, skills: e.target.value })} placeholder="Rust, PostgreSQL, Desain UI" />
-                </div>
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold">LinkedIn</label>
-                    <Input value={form.linkedin_url} onChange={(e) => setForm({ ...form, linkedin_url: e.target.value })} />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold">GitHub</label>
-                    <Input value={form.github_url} onChange={(e) => setForm({ ...form, github_url: e.target.value })} />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold">Website</label>
-                    <Input value={form.website_url} onChange={(e) => setForm({ ...form, website_url: e.target.value })} />
-                  </div>
-                </div>
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={form.is_open_to_work}
-                    onChange={(e) => setForm({ ...form, is_open_to_work: e.target.checked })}
-                    className="h-4 w-4 accent-[#1688D4]"
-                  />
-                  Open to Work / Internship
-                </label>
-                {isAlumni && (
-                  <div className="flex justify-end border-t border-[var(--border-subtle)] pt-3">
-                    <Button type="submit" variant="electric" size="sm" disabled={saving}>
-                      {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                      Simpan Profil
-                    </Button>
-                  </div>
-                )}
-              </form>
             </CardContent>
           </Card>
         </div>
@@ -539,10 +546,12 @@ export function AlumniProfilePanel({ isAlumni, canBePublic }: Props) {
             </form>
           )}
 
-          {(portfoliosRes?.data ?? []).length === 0 && (
+          {portfoliosLoading ? (
+            <SectionPlaceholder layout="cards" rows={3} label="Memuat portofolio..." />
+          ) : (portfoliosRes?.data ?? []).length === 0 ? (
             <p className="text-sm text-[var(--text-muted)]">Belum ada portofolio. Tambahkan proyek, desain, atau produk AI Anda.</p>
-          )}
-          {(portfoliosRes?.data ?? []).map((item) => (
+          ) : null}
+          {!portfoliosLoading && (portfoliosRes?.data ?? []).map((item) => (
             <div key={item.id} className="rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>

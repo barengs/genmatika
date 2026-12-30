@@ -25,7 +25,7 @@
 :root {
   --bg-page: #F4F7FA;
   --bg-card: #FFFFFF;
-  --bg-sidebar: #0B2857;
+  --bg-sidebar: #FFFFFF;
   --bg-topbar: #FFFFFF;
   --text-primary: #0B2857;
   --text-secondary: #4B5B76;
@@ -48,7 +48,7 @@
 .dark {
   --bg-page: #0B1221;
   --bg-card: #131E35;
-  --bg-sidebar: #07142B;
+  --bg-sidebar: #101A2E;
   --bg-topbar: #101A2E;
   --text-primary: #F1F5F9;
   --text-secondary: #CBD5E1;
@@ -88,4 +88,129 @@ h1, h2, h3, h4, h5, h6 {
   box-shadow: 0 4px 12px rgba(11, 40, 87, 0.08) !important;
   font-size: 0.875rem;
   line-height: 1.4;
+}
+
+/* Rich Text Word Editor & Article Reader Typography */
+.genmatika-prose {
+  color: var(--text-primary);
+  font-size: 0.9375rem;
+  line-height: 1.75;
+}
+
+.genmatika-prose > * + * {
+  margin-top: 0.85rem;
+}
+
+.genmatika-prose h1 {
+  font-size: 1.65rem;
+  font-weight: 700;
+  line-height: 1.3;
+  margin-top: 1.4rem;
+}
+
+.genmatika-prose h2 {
+  font-size: 1.35rem;
+  font-weight: 700;
+  line-height: 1.35;
+  margin-top: 1.25rem;
+}
+
+.genmatika-prose h3 {
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.4;
+  margin-top: 1.1rem;
+}
+
+.genmatika-prose ul {
+  list-style-type: disc;
+  padding-left: 1.5rem;
+}
+
+.genmatika-prose ol {
+  list-style-type: decimal;
+  padding-left: 1.5rem;
+}
+
+.genmatika-prose li + li {
+  margin-top: 0.25rem;
+}
+
+.genmatika-prose blockquote {
+  border-left: 3px solid var(--border-subtle);
+  padding-left: 1rem;
+  color: var(--text-secondary);
+  font-style: italic;
+}
+
+.genmatika-prose a {
+  color: #1688D4;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.genmatika-prose code {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  background-color: rgba(148, 163, 184, 0.16);
+  padding: 0.1rem 0.3rem;
+  border-radius: 2px;
+}
+
+.genmatika-prose pre {
+  background-color: #0B2857;
+  color: #F1F5F9;
+  padding: 0.85rem 1rem;
+  border-radius: 4px;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 0.825rem;
+}
+
+.genmatika-prose pre code {
+  background: transparent;
+  padding: 0;
+}
+
+.genmatika-prose img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 4px;
+  border: 1px solid var(--border-subtle);
+  margin: 1rem 0;
+}
+
+.genmatika-prose img.ProseMirror-selectednode {
+  outline: 2px solid #1688D4;
+  outline-offset: 2px;
+}
+
+.genmatika-prose hr {
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  margin: 1.25rem 0;
+}
+
+.tiptap p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  color: var(--text-muted);
+  pointer-events: none;
+  height: 0;
+}
+
+@keyframes genmatika-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.genmatika-progress-bar {
+  width: 40%;
+  height: 100%;
+  background: linear-gradient(90deg, #1688D4 0%, #00D4FF 55%, #FF9418 100%);
+  animation: genmatika-indeterminate 1.35s ease-in-out infinite;
 }
