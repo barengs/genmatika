@@ -20,6 +20,7 @@ import { Badge } from "@/components/ui/badge";
 import { PublicHeader } from "@/components/landing/PublicHeader";
 import { PublicFooter } from "@/components/landing/PublicFooter";
 import { LatestNewsSection } from "@/components/landing/LatestNewsSection";
+import { FeaturedProgramsSection } from "@/components/landing/FeaturedProgramsSection";
 
 const FEATURES = [
   {
@@ -246,6 +247,8 @@ export default function LandingPage() {
           </div>
         </div>
       </section>
+
+      <FeaturedProgramsSection />
 
       {/* 3x3 Feature Grid */}
       <section id="fitur" className="py-20">

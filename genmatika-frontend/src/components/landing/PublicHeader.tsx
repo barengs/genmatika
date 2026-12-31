@@ -9,6 +9,7 @@ import { useAppSelector } from "@/store";
 import { cn } from "@/lib/utils";
 
 const NAV_ITEMS = [
+  { label: "Program", href: "/#program", isNews: false },
   { label: "Fitur", href: "/#fitur", isNews: false },
   { label: "Berita", href: "/news", isNews: true },
   { label: "Arsitektur", href: "/#showcase", isNews: false },
