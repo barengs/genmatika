@@ -9,6 +9,7 @@ pub mod health;
 pub mod inspire;
 pub mod learning;
 pub mod news;
+pub mod programs;
 pub mod rbac;
 pub mod schools;
 pub mod users;

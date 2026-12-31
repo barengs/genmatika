@@ -14,6 +14,7 @@ pub mod learning_service;
 pub mod news_service;
 pub mod observability_service;
 pub mod organization_service;
+pub mod program_service;
 pub mod rbac_service;
 pub mod seed_ai;
 pub mod seed_phase3;
