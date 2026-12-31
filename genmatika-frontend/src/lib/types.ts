@@ -1706,3 +1706,40 @@ export interface UserRolesResult {
   user_id: string;
   roles: string[];
 }
+
+// =========================================================
+// Featured Programs (Landing Page Program Unggulan)
+// =========================================================
+
+export interface FeaturedProgram {
+  id: string;
+  slug: string;
+  title: string;
+  icon: string;
+  accent_color: string;
+  check_color: string;
+  items: string[];
+  cta_label: string;
+  cta_href: string;
+  sort_order: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface UpsertFeaturedProgramRequest {
+  title: string;
+  slug?: string;
+  icon: string;
+  accent_color: string;
+  check_color?: string;
+  items: string[];
+  cta_label: string;
+  cta_href?: string;
+  sort_order?: number;
+  is_active: boolean;
+}
+
+export interface ReorderFeaturedProgramsRequest {
+  ordered_ids: string[];
+}

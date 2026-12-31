@@ -63,6 +63,7 @@ import type {
   DashboardSummary,
   DiscussionItem,
   EventItem,
+  FeaturedProgram,
   ExamAnalytics,
   ExamDetail,
   ExamListItem,
@@ -88,6 +89,7 @@ import type {
   RbacMenu,
   RbacRole,
   RecentActivityItem,
+  ReorderFeaturedProgramsRequest,
   RegisterRequest,
   Reflection,
   ResolveReportRequest,
@@ -111,6 +113,7 @@ import type {
   UpsertArticleRequest,
   UpsertAssignmentRequest,
   UpsertCourseRequest,
+  UpsertFeaturedProgramRequest,
   UpsertLessonRequest,
   UpsertModuleRequest,
   UpsertNewsCategoryRequest,
@@ -264,6 +267,7 @@ export const baseApi = createApi({
     "Consents",
     "AI",
     "Rbac",
+    "FeaturedPrograms",
   ],
   endpoints: (builder) => ({
     // Auth
@@ -1187,6 +1191,44 @@ export const baseApi = createApi({
       }),
       invalidatesTags: ["Users", "Rbac", "Auth"],
     }),
+
+    // Featured Programs (Landing Page)
+    getPublicPrograms: builder.query<ApiResponse<FeaturedProgram[]>, void>({
+      query: () => ({ url: "/programs" }),
+      providesTags: ["FeaturedPrograms"],
+    }),
+    getAdminPrograms: builder.query<ApiResponse<FeaturedProgram[]>, void>({
+      query: () => ({ url: "/admin/programs" }),
+      providesTags: ["FeaturedPrograms"],
+    }),
+    createFeaturedProgram: builder.mutation<
+      ApiResponse<FeaturedProgram>,
+      UpsertFeaturedProgramRequest
+    >({
+      query: (body) => ({ url: "/admin/programs", method: "POST", body }),
+      invalidatesTags: ["FeaturedPrograms"],
+    }),
+    updateFeaturedProgram: builder.mutation<
+      ApiResponse<FeaturedProgram>,
+      { id: string; body: UpsertFeaturedProgramRequest }
+    >({
+      query: ({ id, body }) => ({ url: `/admin/programs/${id}`, method: "PUT", body }),
+      invalidatesTags: ["FeaturedPrograms"],
+    }),
+    deleteFeaturedProgram: builder.mutation<
+      ApiResponse<{ deleted: boolean; id: string }>,
+      string
+    >({
+      query: (id) => ({ url: `/admin/programs/${id}`, method: "DELETE" }),
+      invalidatesTags: ["FeaturedPrograms"],
+    }),
+    reorderFeaturedPrograms: builder.mutation<
+      ApiResponse<FeaturedProgram[]>,
+      ReorderFeaturedProgramsRequest
+    >({
+      query: (body) => ({ url: "/admin/programs/reorder", method: "PUT", body }),
+      invalidatesTags: ["FeaturedPrograms"],
+    }),
   }),
 });
 
@@ -1343,4 +1385,10 @@ export const {
   useUpdateRbacMenuMutation,
   useDeleteRbacMenuMutation,
   useUpdateUserRolesMutation,
+  useGetPublicProgramsQuery,
+  useGetAdminProgramsQuery,
+  useCreateFeaturedProgramMutation,
+  useUpdateFeaturedProgramMutation,
+  useDeleteFeaturedProgramMutation,
+  useReorderFeaturedProgramsMutation,
 } = baseApi;

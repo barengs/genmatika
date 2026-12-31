@@ -236,6 +236,7 @@ pub async fn seed_rbac_menus(db: &DatabaseConnection) -> AppResult<()> {
         // ===== WORKSPACE ADMIN (Pengelola Sistem / Backoffice CMS) =====
         ("admin_dashboard", "Dashboard Sistem", "/admin", "LayoutDashboard", "admin", "RINGKASAN", None, 10, false),
         ("news", "CMS Berita & Agenda", "/admin/news", "Newspaper", "admin", "MANAJEMEN KONTEN", Some("CMS"), 20, false),
+        ("programs", "Program Unggulan", "/admin/programs", "Layers", "admin", "MANAJEMEN KONTEN", None, 25, false),
         ("learning", "Studio Kurikulum", "/admin/learning", "BookOpen", "admin", "MANAJEMEN KONTEN", None, 30, false),
         ("inspire", "Moderasi Inspire", "/admin/inspire", "Sparkles", "admin", "MANAJEMEN KONTEN", None, 35, false),
         ("exam", "Manajemen CBT", "/admin/exam", "ClipboardCheck", "admin", "EVALUASI & TALENTA", Some("CBT"), 40, false),
@@ -298,6 +299,7 @@ pub async fn seed_rbac_menus(db: &DatabaseConnection) -> AppResult<()> {
         // ===== super_admin: akses penuh ke semua 3 workspace =====
         ("super_admin", "admin_dashboard", true, true, true, true),
         ("super_admin", "news", true, true, true, true),
+        ("super_admin", "programs", true, true, true, true),
         ("super_admin", "learning", true, true, true, true),
         ("super_admin", "inspire", true, true, true, true),
         ("super_admin", "exam", true, true, true, true),
@@ -327,6 +329,7 @@ pub async fn seed_rbac_menus(db: &DatabaseConnection) -> AppResult<()> {
         // ===== admin =====
         ("admin", "admin_dashboard", false, true, false, false),
         ("admin", "news", true, true, true, true),
+        ("admin", "programs", true, true, true, true),
         ("admin", "learning", true, true, true, true),
         ("admin", "inspire", true, true, true, true),
         ("admin", "exam", true, true, true, true),
@@ -340,11 +343,13 @@ pub async fn seed_rbac_menus(db: &DatabaseConnection) -> AppResult<()> {
         // ===== content_editor =====
         ("content_editor", "admin_dashboard", false, true, false, false),
         ("content_editor", "news", true, true, true, true),
+        ("content_editor", "programs", true, true, true, true),
         ("content_editor", "inspire", true, true, true, true),
         ("content_editor", "ai", true, true, false, false),
         // ===== course_manager =====
         ("course_manager", "admin_dashboard", false, true, false, false),
         ("course_manager", "learning", true, true, true, true),
+        ("course_manager", "programs", true, true, true, false),
         ("course_manager", "certificates", true, true, true, false),
         ("course_manager", "ai", true, true, false, false),
         // ===== exam_manager =====

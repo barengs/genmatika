@@ -5,8 +5,8 @@ use utoipa::{
 
 use crate::{
     controllers::{
-        ai, auth, career, certificates, dashboard, exam, health, inspire, learning, news, rbac,
-        schools, users,
+        ai, auth, career, certificates, dashboard, exam, health, inspire, learning, news, programs,
+        rbac, schools, users,
     },
     dto::{ErrorResponse, PaginationMeta},
     services::{
@@ -41,6 +41,9 @@ use crate::{
             SchoolStudentDto,
         },
         observability_service::{ProviderMetrics, SystemMetrics},
+        program_service::{
+            FeaturedProgramDto, ReorderFeaturedProgramsRequest, UpsertFeaturedProgramRequest,
+        },
         rbac_service::{
             CreateRoleRequest, MyMenuItemDto, RbacMatrixDto, RbacMenuDto, RbacRoleDto,
             RoleMenuCrudInput, RoleMenuPermissionDto, UpdateRoleMatrixRequest, UpdateRoleRequest,
@@ -158,6 +161,12 @@ impl Modify for SecurityAddon {
         rbac::update_menu,
         rbac::delete_menu,
         dashboard::summary,
+        programs::list_public,
+        programs::list_admin,
+        programs::create_program,
+        programs::reorder_programs,
+        programs::update_program,
+        programs::delete_program,
         dashboard::recent_activities,
         news::list_categories,
         news::create_category,
@@ -452,6 +461,9 @@ impl Modify for SecurityAddon {
         UpdateRoleMatrixRequest,
         UpdateUserRolesRequest,
         UserRolesResultDto,
+        FeaturedProgramDto,
+        UpsertFeaturedProgramRequest,
+        ReorderFeaturedProgramsRequest,
     )),
     tags(
         (name = "System", description = "Status layanan & health check"),
@@ -461,6 +473,7 @@ impl Modify for SecurityAddon {
         (name = "RBAC", description = "Manajemen Menu Database, Peran & Matrix Izin CRUD"),
         (name = "Dashboard", description = "Analitik & KPI Dashboard GENMATIKA"),
         (name = "News", description = "GM-NEWS — Portal Berita, Full-Text Search, Interaksi & Agenda Event"),
+        (name = "Programs", description = "Manajemen Program Unggulan Landing Page (Bidang Pelatihan TIK & Aplikasi)"),
         (name = "Learning", description = "GM-LEARN — LMS, YouTube Lesson Progress, Diskusi, Rubrik & Kuis Dasar"),
         (name = "Exam", description = "GM-EXAM — Bank Soal 6 Tipe, Paket CBT, Timer Server, Anti-Cheat, Analitik Kompetensi"),
         (name = "Certificates", description = "E-Sertifikat PDF + QR Code, Verifikasi Publik & Pencabutan"),
