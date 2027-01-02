@@ -1,12 +1,17 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Provider } from "react-redux";
 import { ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { makeStore, type AppStore, useAppDispatch, useAppSelector } from "@/store";
 import { useGetMeQuery } from "@/store/api/baseApi";
-import { clearCredentials, setAccessToken, setCredentials } from "@/store/slices/authSlice";
+import {
+  clearCredentials,
+  markHydrated,
+  setAccessToken,
+  setCredentials,
+} from "@/store/slices/authSlice";
 import { setTheme } from "@/store/slices/uiSlice";
 import {
   ACCESS_TOKEN_STORAGE_KEY,
@@ -22,14 +27,40 @@ const ACTIVITY_THROTTLE_MS = 5_000;
 const ACTIVE_WINDOW_MS = 30 * 60 * 1000;
 const KEEP_ALIVE_INTERVAL_MS = 30_000;
 const REFRESH_BUFFER_MS = 120_000;
+const BOOTSTRAP_REFRESH_BUFFER_MS = 30_000;
+
+function readStoredAccessToken(): string | null {
+  try {
+    return localStorage.getItem(ACCESS_TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function removeStoredAccessToken(): void {
+  try {
+    localStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
+  } catch {
+    // Abaikan bila localStorage tidak tersedia
+  }
+}
+
+function isUnauthorizedError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const status = (error as { status?: unknown }).status;
+  return status === 401 || status === 403;
+}
 
 function StoreBootstrap({ children }: { children: React.ReactNode }) {
   const dispatch = useAppDispatch();
   const theme = useAppSelector((s) => s.ui.theme);
   const isAuthenticated = useAppSelector((s) => s.auth.isAuthenticated);
+  const hydrated = useAppSelector((s) => s.auth.hydrated);
   const accessToken = useAppSelector((s) => s.auth.accessToken);
-  const { data, isSuccess, isError, isFetching } = useGetMeQuery(undefined, {
-    skip: isAuthenticated,
+  const [shouldFetchMe, setShouldFetchMe] = useState(false);
+
+  const { data, error, isSuccess, isError, isFetching } = useGetMeQuery(undefined, {
+    skip: isAuthenticated || hydrated || !shouldFetchMe,
   });
 
   useEffect(() => {
@@ -44,17 +75,70 @@ function StoreBootstrap({ children }: { children: React.ReactNode }) {
     localStorage.setItem("genmatika_theme", theme);
   }, [theme]);
 
+  // Client-side session hydration without firing 401 probes for anonymous visitors
   useEffect(() => {
-    if (isAuthenticated || isFetching) return;
+    if (isAuthenticated || hydrated) return;
+    let cancelled = false;
+
+    const storedToken = readStoredAccessToken();
+    if (!storedToken) {
+      dispatch(markHydrated());
+      return;
+    }
+
+    if (isTokenExpiringSoon(storedToken, BOOTSTRAP_REFRESH_BUFFER_MS)) {
+      void (async () => {
+        const res = await refreshAuthSession(dispatch);
+        if (cancelled) return;
+        if (res.ok) {
+          return;
+        }
+        if (res.unauthorized) {
+          removeStoredAccessToken();
+          dispatch(clearCredentials());
+        } else {
+          // Gangguan jaringan/5xx sementara: jangan hapus token dan jangan memicu /auth/me 401
+          dispatch(markHydrated());
+        }
+      })();
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    setShouldFetchMe(true);
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, hydrated, dispatch]);
+
+  useEffect(() => {
+    if (isAuthenticated || hydrated || !shouldFetchMe || isFetching) return;
     if (isSuccess && data?.data) {
-      const token = localStorage.getItem(ACCESS_TOKEN_STORAGE_KEY);
+      const token = readStoredAccessToken();
       dispatch(setCredentials({ user: data.data, accessToken: token }));
       touchUserActivity();
+      setShouldFetchMe(false);
     } else if (isError) {
-      localStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
-      dispatch(clearCredentials());
+      setShouldFetchMe(false);
+      if (isUnauthorizedError(error)) {
+        removeStoredAccessToken();
+        dispatch(clearCredentials());
+      } else {
+        dispatch(markHydrated());
+      }
     }
-  }, [isAuthenticated, isFetching, isSuccess, isError, data, dispatch]);
+  }, [
+    isAuthenticated,
+    hydrated,
+    shouldFetchMe,
+    isFetching,
+    isSuccess,
+    isError,
+    data,
+    error,
+    dispatch,
+  ]);
 
   // Passive user activity tracking while authenticated
   useEffect(() => {
@@ -124,10 +208,11 @@ function StoreBootstrap({ children }: { children: React.ReactNode }) {
     const onStorage = (e: StorageEvent) => {
       if (e.key !== ACCESS_TOKEN_STORAGE_KEY) return;
       if (e.newValue === null) {
+        setShouldFetchMe(false);
         if (isAuthenticated) {
           dispatch(clearCredentials());
         }
-      } else if (e.newValue) {
+      } else if (e.newValue && isAuthenticated) {
         dispatch(setAccessToken(e.newValue));
       }
     };

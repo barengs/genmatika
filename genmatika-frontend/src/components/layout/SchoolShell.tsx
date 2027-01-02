@@ -19,6 +19,7 @@ import {
   useLogoutMutation,
 } from "@/store/api/baseApi";
 import { clearCredentials } from "@/store/slices/authSlice";
+import { ACCESS_TOKEN_STORAGE_KEY } from "@/lib/auth-session";
 import { setActiveSchoolId, setMobileDrawerOpen, toggleTheme } from "@/store/slices/uiSlice";
 import {
   DropdownMenu,
@@ -201,7 +202,7 @@ export function SchoolShell({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore
     }
-    localStorage.removeItem("genmatika_access_token");
+    localStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
     dispatch(clearCredentials());
     notify.info("Anda telah keluar dari akun.");
     router.replace("/login");
