@@ -41,6 +41,7 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:-genmatika}:${POSTGRES_PASSWORD:-genmatika_dev}@postgres:5432/${POSTGRES_DB:-genmatika}
       REDIS_URL: redis://redis:6379
       JWT_SECRET: ${JWT_SECRET:-genmatika-dev-jwt-secret-change-in-production-2026}
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
       RUST_LOG: ${RUST_LOG:-info}
       GENMATIKA_AI_API_KEY: ${GENMATIKA_AI_API_KEY:-}
       GENMATIKA_AI_MODEL: ${GENMATIKA_AI_MODEL:-gemini-2.0-flash}
@@ -60,6 +61,7 @@ services:
       context: ./genmatika-frontend
       args:
         NEXT_PUBLIC_API_ORIGIN: ${NEXT_PUBLIC_API_ORIGIN:-http://backend:5150}
+        NEXT_PUBLIC_SHOW_DEMO_ACCOUNTS: ${NEXT_PUBLIC_SHOW_DEMO_ACCOUNTS:-false}
     container_name: genmatika-frontend
     restart: unless-stopped
     ports:

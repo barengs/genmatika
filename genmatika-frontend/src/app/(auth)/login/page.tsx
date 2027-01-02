@@ -24,6 +24,10 @@ const loginSchema = z.object({
 
 type LoginFormValues = z.infer<typeof loginSchema>;
 
+const SHOW_DEMO_ACCOUNTS =
+  process.env.NEXT_PUBLIC_SHOW_DEMO_ACCOUNTS === "true" ||
+  process.env.NODE_ENV !== "production";
+
 const DEMO_ACCOUNTS = [
   { label: "Super Admin", email: "admin@genmatika.id", role: "Global Scope" },
   { label: "School Admin SMAN 1", email: "admin.sman1@genmatika.id", role: "Scope: SMAN 1" },
@@ -45,8 +49,8 @@ export default function LoginPage() {
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
     defaultValues: {
-      email: "admin@genmatika.id",
-      password: "password123",
+      email: SHOW_DEMO_ACCOUNTS ? "admin@genmatika.id" : "",
+      password: SHOW_DEMO_ACCOUNTS ? "password123" : "",
     },
   });
 
@@ -127,7 +131,9 @@ export default function LoginPage() {
             <div className="mb-6">
               <h2 className="text-2xl font-bold text-[#0B2857]">Masuk ke GENMATIKA</h2>
               <p className="mt-1 text-sm text-slate-500">
-                Gunakan akun terdaftar atau pilih akun demo di bawah ini.
+                {SHOW_DEMO_ACCOUNTS
+                  ? "Gunakan akun terdaftar atau pilih akun demo di bawah ini."
+                  : "Masuk menggunakan alamat email dan kata sandi yang terdaftar."}
               </p>
             </div>
 
@@ -178,31 +184,33 @@ export default function LoginPage() {
             </form>
 
             {/* Quick Fill Demo Accounts */}
-            <div className="mt-6 border-t border-slate-200 pt-5">
-              <div className="mb-2.5 flex items-center justify-between text-xs">
-                <span className="font-semibold text-slate-600">Akun Demo Pengembangan</span>
-                <span className="font-mono text-[11px] text-slate-400">pass: password123</span>
+            {SHOW_DEMO_ACCOUNTS && (
+              <div className="mt-6 border-t border-slate-200 pt-5">
+                <div className="mb-2.5 flex items-center justify-between text-xs">
+                  <span className="font-semibold text-slate-600">Akun Demo</span>
+                  <span className="font-mono text-[11px] text-slate-400">pass: password123</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {DEMO_ACCOUNTS.map((acc) => (
+                    <button
+                      key={acc.email}
+                      type="button"
+                      onClick={() => {
+                        setValue("email", acc.email);
+                        setValue("password", "password123");
+                        notify.info(`Akun demo ${acc.label} siap digunakan.`);
+                      }}
+                      className="rounded border border-[var(--border-subtle)] bg-slate-50 p-2 text-left transition-colors hover:bg-slate-100 cursor-pointer"
+                    >
+                      <div className="text-xs font-semibold text-[#0B2857]">{acc.label}</div>
+                      <Badge variant="info" className="mt-1 text-[10px]">
+                        {acc.role}
+                      </Badge>
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                {DEMO_ACCOUNTS.map((acc) => (
-                  <button
-                    key={acc.email}
-                    type="button"
-                    onClick={() => {
-                      setValue("email", acc.email);
-                      setValue("password", "password123");
-                      notify.info(`Akun demo ${acc.label} siap digunakan.`);
-                    }}
-                    className="rounded border border-[var(--border-subtle)] bg-slate-50 p-2 text-left transition-colors hover:bg-slate-100 cursor-pointer"
-                  >
-                    <div className="text-xs font-semibold text-[#0B2857]">{acc.label}</div>
-                    <Badge variant="info" className="mt-1 text-[10px]">
-                      {acc.role}
-                    </Badge>
-                  </button>
-                ))}
-              </div>
-            </div>
+            )}
 
             <p className="mt-6 text-center text-xs text-slate-500">
               Belum punya akun?{" "}

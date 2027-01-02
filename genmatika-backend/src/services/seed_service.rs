@@ -1,8 +1,35 @@
+use loco_rs::environment::Environment;
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
 use serde_json::json;
 use uuid::Uuid;
 
 static PHASE2_SEED_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+pub const DEMO_DEFAULT_PASSWORD: &str = "password123";
+
+pub const DEMO_USERS_SEED: &[(&str, &str, &str, &str)] = &[
+    ("Dr. Rofi Pratama", "admin@genmatika.id", "super_admin", "active"),
+    ("Siti Rahmawati, M.Pd", "admin.sman1@genmatika.id", "school_admin", "active"),
+    ("Budi Santoso, S.Kom", "admin.smk2@genmatika.id", "school_admin", "active"),
+    ("Hendra Wijaya, M.T", "mentor@genmatika.id", "mentor", "active"),
+    ("Nadia Kusuma", "siswa@genmatika.id", "student", "active"),
+    ("Farhan Ramadhan", "farhan.siswa@genmatika.id", "student", "active"),
+    ("Aulia Azzahra", "aulia.siswa@genmatika.id", "student", "active"),
+    ("Dimas Prakoso", "alumni@genmatika.id", "alumni", "active"),
+    ("Rina Putri", "recruiter@genmatika.id", "recruiter", "active"),
+    ("Dewi Lestari, S.Psi", "advisor@genmatika.id", "career_advisor", "active"),
+];
+
+pub fn is_seed_demo_enabled(raw: Option<&str>) -> bool {
+    matches!(
+        raw.map(|v| v.trim().to_ascii_lowercase()).as_deref(),
+        Some("true" | "1" | "yes")
+    )
+}
+
+pub fn should_seed_demo_data(environment: &Environment, raw_flag: Option<&str>) -> bool {
+    *environment == Environment::Development || is_seed_demo_enabled(raw_flag)
+}
 
 use crate::{
     error::AppResult,
@@ -106,45 +133,11 @@ pub async fn seed_core_rbac(db: &DatabaseConnection) -> AppResult<()> {
     Ok(())
 }
 
-pub async fn seed_demo_data(db: &DatabaseConnection) -> AppResult<()> {
-    seed_core_rbac(db).await?;
+pub async fn ensure_demo_users(db: &DatabaseConnection) -> AppResult<Vec<(String, Uuid)>> {
+    let demo_hash = hash_password(DEMO_DEFAULT_PASSWORD)?;
+    let mut user_ids = Vec::with_capacity(DEMO_USERS_SEED.len());
 
-    // Check if demo data already seeded
-    let existing = db
-        .query_one_raw(Statement::from_string(
-            DbBackend::Postgres,
-            "SELECT COUNT(*)::bigint AS cnt FROM schools".to_string(),
-        ))
-        .await?;
-    if let Some(row) = existing {
-        let cnt: i64 = row.try_get("", "cnt").unwrap_or(0);
-        if cnt > 0 {
-            seed_phase1_data(db).await?;
-            seed_phase2_data(db).await?;
-            crate::services::seed_phase3::seed_phase3_data(db).await?;
-            crate::services::seed_ai::seed_ai_data(db).await?;
-            return Ok(());
-        }
-    }
-
-    let demo_hash = hash_password("password123")?;
-
-    // 1. Demo Users
-    let users_seed: &[(&str, &str, &str, &str)] = &[
-        ("Dr. Rofi Pratama", "admin@genmatika.id", "super_admin", "active"),
-        ("Siti Rahmawati, M.Pd", "admin.sman1@genmatika.id", "school_admin", "active"),
-        ("Budi Santoso, S.Kom", "admin.smk2@genmatika.id", "school_admin", "active"),
-        ("Hendra Wijaya, M.T", "mentor@genmatika.id", "mentor", "active"),
-        ("Nadia Kusuma", "siswa@genmatika.id", "student", "active"),
-        ("Farhan Ramadhan", "farhan.siswa@genmatika.id", "student", "active"),
-        ("Aulia Azzahra", "aulia.siswa@genmatika.id", "student", "active"),
-        ("Dimas Prakoso", "alumni@genmatika.id", "alumni", "active"),
-        ("Rina Putri", "recruiter@genmatika.id", "recruiter", "active"),
-        ("Dewi Lestari, S.Psi", "advisor@genmatika.id", "career_advisor", "active"),
-    ];
-
-    let mut user_ids = Vec::new();
-    for (full_name, email, role_code, status) in users_seed {
+    for (full_name, email, role_code, status) in DEMO_USERS_SEED {
         let uid = Uuid::now_v7();
         db.execute_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
@@ -153,19 +146,49 @@ pub async fn seed_demo_data(db: &DatabaseConnection) -> AppResult<()> {
             VALUES ($1, $2, $3, $4, $5, NOW())
             ON CONFLICT (email) DO NOTHING
             "#,
-            [uid.into(), (*full_name).into(), (*email).into(), demo_hash.clone().into(), (*status).into()],
+            [
+                uid.into(),
+                (*full_name).into(),
+                (*email).into(),
+                demo_hash.clone().into(),
+                (*status).into(),
+            ],
         ))
         .await?;
 
         let actual_row = db
             .query_one_raw(Statement::from_sql_and_values(
                 DbBackend::Postgres,
-                "SELECT id FROM users WHERE email = $1",
+                "SELECT id, password_hash, status FROM users WHERE email = $1",
                 [(*email).into()],
             ))
             .await?
-            .unwrap();
+            .ok_or_else(|| {
+                crate::error::AppError::Internal(format!("Gagal memastikan akun demo {email}"))
+            })?;
+
         let actual_id: Uuid = actual_row.try_get("", "id")?;
+        let existing_hash: Option<String> = actual_row.try_get("", "password_hash").ok().flatten();
+        let existing_status: String = actual_row.try_get("", "status").unwrap_or_default();
+
+        if existing_hash.as_deref().unwrap_or("").trim().is_empty() || existing_status != "active" {
+            db.execute_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                r#"
+                UPDATE users
+                SET password_hash = CASE
+                        WHEN password_hash IS NULL OR BTRIM(password_hash) = '' THEN $2
+                        ELSE password_hash
+                    END,
+                    status = 'active',
+                    email_verified_at = COALESCE(email_verified_at, NOW())
+                WHERE id = $1
+                "#,
+                [actual_id.into(), demo_hash.clone().into()],
+            ))
+            .await?;
+        }
+
         user_ids.push((email.to_string(), actual_id));
 
         db.execute_raw(Statement::from_sql_and_values(
@@ -180,6 +203,70 @@ pub async fn seed_demo_data(db: &DatabaseConnection) -> AppResult<()> {
         .await?;
     }
 
+    Ok(user_ids)
+}
+
+async fn ensure_demo_school_memberships(
+    db: &DatabaseConnection,
+    user_ids: &[(String, Uuid)],
+) -> AppResult<()> {
+    let find_uid = |email: &str| -> Option<Uuid> {
+        user_ids.iter().find(|(e, _)| e == email).map(|(_, id)| *id)
+    };
+
+    let mut school_map: Vec<(&str, Uuid)> = Vec::new();
+    for npsn in ["20219271", "20107241"] {
+        if let Some(row) = db
+            .query_one_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT id FROM schools WHERE npsn = $1 LIMIT 1",
+                [npsn.into()],
+            ))
+            .await?
+        {
+            if let Ok(id) = row.try_get::<Uuid>("", "id") {
+                school_map.push((npsn, id));
+            }
+        }
+    }
+
+    let find_school = |npsn: &str| -> Option<Uuid> {
+        school_map.iter().find(|(n, _)| *n == npsn).map(|(_, id)| *id)
+    };
+
+    let memberships: &[(&str, &str, &str, &str)] = &[
+        ("20219271", "admin.sman1@genmatika.id", "school_admin", "198504122010012004"),
+        ("20219271", "mentor@genmatika.id", "mentor", "199002152015031002"),
+        ("20219271", "siswa@genmatika.id", "student", "0081234561"),
+        ("20219271", "farhan.siswa@genmatika.id", "student", "0081234562"),
+        ("20107241", "admin.smk2@genmatika.id", "school_admin", "198709212012011009"),
+        ("20107241", "aulia.siswa@genmatika.id", "student", "0089876543"),
+    ];
+
+    for (npsn, email, mrole, nisn) in memberships {
+        if let (Some(sid), Some(uid)) = (find_school(npsn), find_uid(email)) {
+            db.execute_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                r#"
+                INSERT INTO school_members (id, school_id, user_id, member_role, nisn_or_nip, status)
+                VALUES ($1, $2, $3, $4, $5, 'active')
+                ON CONFLICT (school_id, user_id) DO NOTHING
+                "#,
+                [Uuid::now_v7().into(), sid.into(), uid.into(), (*mrole).into(), (*nisn).into()],
+            ))
+            .await?;
+        }
+    }
+
+    Ok(())
+}
+
+pub async fn seed_demo_data(db: &DatabaseConnection) -> AppResult<()> {
+    seed_core_rbac(db).await?;
+
+    // 1. Selalu pastikan seluruh akun demo & role assignment-nya ada (idempoten, tidak terhalang early-return schools)
+    let user_ids = ensure_demo_users(db).await?;
+
     let get_uid = |email: &str| -> Uuid {
         user_ids
             .iter()
@@ -187,6 +274,26 @@ pub async fn seed_demo_data(db: &DatabaseConnection) -> AppResult<()> {
             .map(|(_, id)| *id)
             .unwrap()
     };
+
+    // Jika tabel schools sudah terisi, lewati duplikasi data sekolah/course/exam/certificate awal
+    // tetapi tetap pastikan membership demo & seed fase 1-4 berjalan idempoten.
+    let existing = db
+        .query_one_raw(Statement::from_string(
+            DbBackend::Postgres,
+            "SELECT COUNT(*)::bigint AS cnt FROM schools".to_string(),
+        ))
+        .await?;
+    if let Some(row) = existing {
+        let cnt: i64 = row.try_get("", "cnt").unwrap_or(0);
+        if cnt > 0 {
+            ensure_demo_school_memberships(db, &user_ids).await?;
+            seed_phase1_data(db).await?;
+            seed_phase2_data(db).await?;
+            crate::services::seed_phase3::seed_phase3_data(db).await?;
+            crate::services::seed_ai::seed_ai_data(db).await?;
+            return Ok(());
+        }
+    }
 
     // 2. Demo Schools across Indonesia
     let schools_seed: &[(&str, &str, &str, &str, &str, &str, &str)] = &[
@@ -220,7 +327,17 @@ pub async fn seed_demo_data(db: &DatabaseConnection) -> AppResult<()> {
             ],
         ))
         .await?;
-        school_ids.push((npsn.to_string(), sid));
+        let actual_row = db
+            .query_one_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT id FROM schools WHERE npsn = $1 LIMIT 1",
+                [(*npsn).into()],
+            ))
+            .await?;
+        let actual_sid = actual_row
+            .and_then(|r| r.try_get::<Uuid>("", "id").ok())
+            .unwrap_or(sid);
+        school_ids.push((npsn.to_string(), actual_sid));
     }
 
     let sman1_id = school_ids[0].1;
@@ -228,27 +345,7 @@ pub async fn seed_demo_data(db: &DatabaseConnection) -> AppResult<()> {
     let sman3_id = school_ids[2].1;
 
     // 3. School Memberships (Multi-School Isolation)
-    let memberships: &[(Uuid, Uuid, &str, &str)] = &[
-        (sman1_id, get_uid("admin.sman1@genmatika.id"), "school_admin", "198504122010012004"),
-        (sman1_id, get_uid("mentor@genmatika.id"), "mentor", "199002152015031002"),
-        (sman1_id, get_uid("siswa@genmatika.id"), "student", "0081234561"),
-        (sman1_id, get_uid("farhan.siswa@genmatika.id"), "student", "0081234562"),
-        (smk2_id, get_uid("admin.smk2@genmatika.id"), "school_admin", "198709212012011009"),
-        (smk2_id, get_uid("aulia.siswa@genmatika.id"), "student", "0089876543"),
-    ];
-
-    for (sid, uid, mrole, nisn) in memberships {
-        db.execute_raw(Statement::from_sql_and_values(
-            DbBackend::Postgres,
-            r#"
-            INSERT INTO school_members (id, school_id, user_id, member_role, nisn_or_nip, status)
-            VALUES ($1, $2, $3, $4, $5, 'active')
-            ON CONFLICT (school_id, user_id) DO NOTHING
-            "#,
-            [Uuid::now_v7().into(), (*sid).into(), (*uid).into(), (*mrole).into(), (*nisn).into()],
-        ))
-        .await?;
-    }
+    ensure_demo_school_memberships(db, &user_ids).await?;
 
     // 4. Demo Classes
     let classes_seed: &[(Uuid, &str, &str, &str, &str)] = &[
@@ -1444,4 +1541,39 @@ pub async fn seed_phase2_data(db: &DatabaseConnection) -> AppResult<()> {
         .await;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_is_seed_demo_enabled_truthy_and_falsy_values() {
+        for raw in ["true", "TRUE", "True", "  true  ", "1", "yes", "YES", "Yes"] {
+            assert!(
+                is_seed_demo_enabled(Some(raw)),
+                "expected '{raw}' to be truthy"
+            );
+        }
+        for raw in ["false", "FALSE", "0", "no", "", "   ", "enabled"] {
+            assert!(
+                !is_seed_demo_enabled(Some(raw)),
+                "expected '{raw}' to be falsy"
+            );
+        }
+        assert!(!is_seed_demo_enabled(None));
+    }
+
+    #[test]
+    fn test_should_seed_demo_data_by_environment_and_flag() {
+        assert!(should_seed_demo_data(&Environment::Development, None));
+        assert!(should_seed_demo_data(&Environment::Development, Some("false")));
+        assert!(!should_seed_demo_data(&Environment::Production, None));
+        assert!(!should_seed_demo_data(&Environment::Production, Some("false")));
+        assert!(should_seed_demo_data(&Environment::Production, Some("true")));
+        assert!(should_seed_demo_data(&Environment::Production, Some("1")));
+        assert!(should_seed_demo_data(&Environment::Production, Some("YES")));
+        assert!(!should_seed_demo_data(&Environment::Test, None));
+        assert!(should_seed_demo_data(&Environment::Test, Some("true")));
+    }
 }
