@@ -15,6 +15,7 @@ import { setCredentials } from "@/store/slices/authSlice";
 import { getApiErrorMessage } from "@/lib/api-error";
 import { notify } from "@/lib/notify";
 import { resolveDefaultWorkspacePath } from "@/lib/workspace";
+import { ACCESS_TOKEN_STORAGE_KEY } from "@/lib/auth-session";
 
 const registerSchema = z.object({
   full_name: z.string().min(2, "Nama lengkap minimal 2 karakter"),
@@ -52,7 +53,7 @@ export default function RegisterPage() {
     try {
       const res = await registerMutation(values).unwrap();
       if (res.data?.access_token) {
-        localStorage.setItem("genmatika_access_token", res.data.access_token);
+        localStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, res.data.access_token);
         dispatch(
           setCredentials({
             user: res.data.user,

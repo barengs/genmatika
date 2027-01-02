@@ -16,6 +16,7 @@ import {
 import { useAppDispatch, useAppSelector } from "@/store";
 import { useLogoutMutation } from "@/store/api/baseApi";
 import { clearCredentials } from "@/store/slices/authSlice";
+import { ACCESS_TOKEN_STORAGE_KEY } from "@/lib/auth-session";
 import {
   setGlobalSearch,
   setMobileDrawerOpen,
@@ -52,7 +53,7 @@ export function AppTopbar() {
     } catch {
       // Clear local session regardless
     }
-    localStorage.removeItem("genmatika_access_token");
+    localStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
     dispatch(clearCredentials());
     notify.info("Anda telah keluar dari akun.");
     router.push("/login");

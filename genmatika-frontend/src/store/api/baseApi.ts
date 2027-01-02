@@ -209,8 +209,14 @@ const baseQueryWithReauth: BaseQueryFn<
   }
 
   const reqUrl = typeof args === "string" ? args : args.url;
+  const state = api.getState() as RootState;
+  const storedToken =
+    state.auth.accessToken ||
+    (typeof window !== "undefined" ? localStorage.getItem(ACCESS_TOKEN_STORAGE_KEY) : null);
+  const hasSession = state.auth.isAuthenticated || Boolean(storedToken);
   const shouldAttemptRefresh =
     result.error.status === 401 &&
+    hasSession &&
     !AUTH_BYPASS_PREFIXES.some((prefix) => reqUrl.startsWith(prefix));
 
   if (shouldAttemptRefresh) {
@@ -278,7 +284,7 @@ export const baseApi = createApi({
           const { data: res } = await queryFulfilled;
           if (res.data?.access_token) {
             if (typeof window !== "undefined") {
-              localStorage.setItem("genmatika_access_token", res.data.access_token);
+              localStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, res.data.access_token);
             }
             dispatch(
               setCredentials({
@@ -315,7 +321,7 @@ export const baseApi = createApi({
           const { data: res } = await queryFulfilled;
           if (res.data?.access_token) {
             if (typeof window !== "undefined") {
-              localStorage.setItem("genmatika_access_token", res.data.access_token);
+              localStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, res.data.access_token);
             }
             dispatch(
               setCredentials({
@@ -348,7 +354,7 @@ export const baseApi = createApi({
           // Tetap bersihkan sesi lokal
         } finally {
           if (typeof window !== "undefined") {
-            localStorage.removeItem("genmatika_access_token");
+            localStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
           }
           dispatch(clearCredentials());
           dispatch(baseApi.util.resetApiState());

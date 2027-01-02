@@ -35,6 +35,7 @@ import { WorkspaceSwitcher } from "@/components/layout/WorkspaceSwitcher";
 import { PagePlaceholder } from "@/components/ui/page-placeholder";
 import { resolveMenuIcon } from "@/lib/menu-icons";
 import { resolveAvailableWorkspaces, resolveDefaultWorkspacePath } from "@/lib/workspace";
+import { ACCESS_TOKEN_STORAGE_KEY } from "@/lib/auth-session";
 import { cn, getInitials } from "@/lib/utils";
 import { notify } from "@/lib/notify";
 
@@ -219,7 +220,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore
     }
-    localStorage.removeItem("genmatika_access_token");
+    localStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
     dispatch(clearCredentials());
     notify.info("Anda telah keluar dari akun.");
     router.replace("/login");
