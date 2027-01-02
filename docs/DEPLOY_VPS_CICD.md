@@ -122,6 +122,10 @@ POSTGRES_DB=genmatika
 LOCO_ENV=production
 RUST_LOG=info
 GENMATIKA_UPLOAD_DIR=/app/uploads
+# Mode Demo/Showcase (set true hanya bila ingin akun demo aktif di production)
+SEED_DEMO_DATA=false
+# Build arg frontend (GitHub Actions Variables): true untuk menampilkan kartu Akun Demo di /login
+NEXT_PUBLIC_SHOW_DEMO_ACCOUNTS=false
 
 # Auth — WAJIB diganti di produksi
 JWT_SECRET=<ganti-hasil-openssl-rand-hex-32>
@@ -215,11 +219,11 @@ auth:
 ```
 
 > [!NOTE]
-> Di [app.rs](../genmatika-backend/src/app.rs), `App::before_run` hanya menjalankan seed demo otomatis saat `Environment::Development`. Pada `LOCO_ENV=production`, akun demo tidak otomatis dibuat. Bila memerlukan seed awal secara manual satu kali:
+> `App::before_run` di [app.rs](../genmatika-backend/src/app.rs) **selalu** menjalankan `seed_core_rbac` di semua environment agar tabel `roles`, `permissions`, `role_permissions`, dan `menus` tidak pernah kosong di produksi. Seed data demo hanya berjalan otomatis pada `Environment::Development`, atau di produksi bila env var **`SEED_DEMO_DATA=true`** (`true`/`1`/`yes`, case-insensitive) dipasang pada service `backend` di `.env` VPS. Untuk menampilkan kartu **Akun Demo** & autofill pada laman `/login` di build produksi, set GitHub Repository Variable **`NEXT_PUBLIC_SHOW_DEMO_ACCOUNTS=true`** lalu rebuild image frontend. Bila lebih memilih seeding manual satu kali:
 > ```bash
 > docker compose -f /opt/genmatika/docker-compose.prod.yml exec backend ./genmatika-backend task seed_data
 > ```
-> Segera ubah kata sandi akun bawaan setelah seeding.
+> Segera nonaktifkan flag demo & ubah kata sandi akun bawaan sebelum digunakan pengguna nyata.
 
 ### 3.3. File `/opt/genmatika/nginx/gateway.conf` (Internal Router Stack)
 
@@ -366,6 +370,7 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       PUBLIC_APP_URL: ${PUBLIC_APP_URL}
       GENMATIKA_UPLOAD_DIR: /app/uploads
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
       RUST_LOG: ${RUST_LOG:-info}
       GENMATIKA_AI_API_KEY: ${GENMATIKA_AI_API_KEY:-}
       GENMATIKA_AI_MODEL: ${GENMATIKA_AI_MODEL:-gemini-2.0-flash}

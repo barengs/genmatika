@@ -60,10 +60,24 @@ impl Hooks for App {
     }
 
     async fn before_run(app_context: &AppContext) -> Result<()> {
-        if app_context.environment == Environment::Development {
+        seed_service::seed_core_rbac(&app_context.db)
+            .await
+            .map_err(|e| loco_rs::Error::Message(e.to_string()))?;
+
+        let seed_demo_env = std::env::var("SEED_DEMO_DATA").ok();
+        if seed_service::should_seed_demo_data(&app_context.environment, seed_demo_env.as_deref()) {
+            tracing::info!(
+                environment = %app_context.environment,
+                "Menjalankan seed data demo (environment Development atau SEED_DEMO_DATA aktif)"
+            );
             seed_service::seed_demo_data(&app_context.db)
                 .await
                 .map_err(|e| loco_rs::Error::Message(e.to_string()))?;
+        } else {
+            tracing::info!(
+                environment = %app_context.environment,
+                "Seed data demo dilewati (set SEED_DEMO_DATA=true untuk mengaktifkan akun demo)"
+            );
         }
         Ok(())
     }

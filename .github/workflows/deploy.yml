@@ -119,6 +119,7 @@ jobs:
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
           build-args: |
             NEXT_PUBLIC_API_ORIGIN=${{ vars.NEXT_PUBLIC_API_ORIGIN || secrets.NEXT_PUBLIC_API_ORIGIN }}
+            NEXT_PUBLIC_SHOW_DEMO_ACCOUNTS=${{ vars.NEXT_PUBLIC_SHOW_DEMO_ACCOUNTS || secrets.NEXT_PUBLIC_SHOW_DEMO_ACCOUNTS || '' }}
           tags: |
             ghcr.io/${{ steps.meta.outputs.owner }}/genmatika-frontend:${{ steps.meta.outputs.tag }}
             ghcr.io/${{ steps.meta.outputs.owner }}/genmatika-frontend:latest
